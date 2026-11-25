@@ -1,0 +1,43 @@
+# 统一换行策略。
+#
+# 仓库内一律存 LF（Git 的规范做法）：
+# - 源码（js/css/html/rs/toml/md）在 Windows 检出为 CRLF，方便本地编辑器
+# - 但 .js/.css/.html/.rs 若被工具链写坏行尾，diff 会整文件变红，所以显式声明
+#
+# 注意：core/src 里的 Rust 源码与 docs 里的 Markdown 都用 LF。
+
+* text=auto eol=lf
+
+# 源码：仓库存 LF，工作区按平台默认
+*.js      text eol=lf
+*.mjs     text eol=lf
+*.css     text eol=lf
+*.html    text eol=lf
+*.json    text eol=lf
+*.md      text eol=lf
+*.rs      text eol=lf
+*.toml    text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+
+# Windows 专用脚本（如将来添加）保留 CRLF
+*.ps1     text eol=crlf
+*.cmd     text eol=crlf
+*.bat     text eol=crlf
+
+# 二进制资源不做行尾转换
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.ico     binary
+*.exe     binary
+*.dll     binary
+*.dat     binary
+*.ttf     binary
+*.otf     binary
+*.woff    binary
+*.woff2   binary
+
+# Cargo.lock 是生成文件，但需要入库以保证可复现构建；
+# 让 diff 更易读：按语言高亮而非 diff
+core/Cargo.lock linguist-generated=true -diff

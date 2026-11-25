@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+<title>MCDevStudio</title>
+<link rel="stylesheet" href="./styles/tokens.css" />
+<link rel="stylesheet" href="./styles/base.css" />
+<link rel="stylesheet" href="./styles/layout.css" />
+<link rel="stylesheet" href="./styles/components.css" />
+<link rel="stylesheet" href="./styles/pages.css" />
+</head>
+<body>
+
+<!-- ===== 图标精灵 ===== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 16 16"><path d="M2.6 6.9 8 2.7l5.4 4.2v6a.5.5 0 0 1-.5.5h-3v-4H6.1v4h-3a.5.5 0 0 1-.5-.5V6.9Z"/></symbol>
+  <symbol id="i-box" viewBox="0 0 16 16"><path d="M8 2.5 13.4 5.4v5.2L8 13.5 2.6 10.6V5.4L8 2.5Z"/><path d="M2.6 5.4 8 8.3l5.4-2.9"/><path d="M8 8.3v5.2"/></symbol>
+  <symbol id="i-game" viewBox="0 0 16 16"><path d="M4.8 5.4h6.4a3 3 0 0 1 3 3.3l-.3 2a1.7 1.7 0 0 1-3 .7l-.9-1H6l-.9 1a1.7 1.7 0 0 1-3-.7l-.3-2a3 3 0 0 1 3-3.3Z"/><path d="M5.6 7.5v1.7M4.75 8.35h1.7"/><circle cx="10.5" cy="8.35" r=".62" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.05"/><path d="M8 1.9v1.45M8 12.65v1.45M14.1 8h-1.45M3.35 8H1.9M12.31 3.69l-1.03 1.03M4.72 11.28l-1.03 1.03M12.31 12.31l-1.03-1.03M4.72 4.72 3.69 3.69"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 16 16"><path d="M9.6 4.2 5.8 8l3.8 3.8"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 16 16"><path d="M6.4 4.2 10.2 8l-3.8 3.8"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 16 16"><path d="M4.4 6.4 8 10l3.6-3.6"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 16 16"><path d="M4.4 9.6 8 6l3.6 3.6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.4v9.2M3.4 8h9.2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.6 4.6l6.8 6.8M11.4 4.6l-6.8 6.8"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2.5 4.6h3.9l1.15 1.55h5.95v6.05a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V4.6Z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M12.9 8a4.9 4.9 0 1 1-1.55-3.6"/><path d="M13.1 2.9v2.6h-2.6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3.4 5h9.2M6.5 5V3.5h3V5M5 5l.55 8h4.9L11 5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.7v7.1"/><path d="M5.1 7 8 9.9 10.9 7"/><path d="M3 10.4v2.15a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5V10.4"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 13.3V6.2"/><path d="M5.1 9 8 6.1 10.9 9"/><path d="M3 5.6V3.45a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 .5.5V5.6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 16 16"><path d="M8 1.9 9.55 5.6l3.95.3-3 2.6.9 3.85L8 10.35 4.6 12.35l.9-3.85-3-2.6 3.95-.3L8 1.9Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5.6 3.6 12 8l-6.4 4.4V3.6Z"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 16 16"><rect x="2.2" y="3.1" width="11.6" height="9.8" rx="1.4"/><path d="M4.9 6.4 6.6 8l-1.7 1.6M8.1 9.9h3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7.2" cy="7.2" r="3.9"/><path d="M10.2 10.2 13.4 13.4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.4 8.4 6.5 11.5 12.6 4.9"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.9 14 12.9H2L8 2.9Z"/><path d="M8 6.6v2.9M8 11.4v.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.9"/><path d="M8 7.2v4M8 5.1v.01"/></symbol>
+  <symbol id="i-user" viewBox="0 0 16 16"><circle cx="8" cy="5.6" r="2.5"/><path d="M3.3 13c.5-2.35 2.4-3.6 4.7-3.6s4.2 1.25 4.7 3.6"/></symbol>
+  <symbol id="i-key" viewBox="0 0 16 16"><circle cx="5.6" cy="6.1" r="2.45"/><path d="M7.4 7.9 12.6 13.1M10.7 11.2l1.3-1.3M12.2 12.7l1.25-1.25"/></symbol>
+  <symbol id="i-save" viewBox="0 0 16 16"><path d="M3 3h7.2L13 5.8V13H3V3Z"/><path d="M5.6 3v3.2h4.6V3M5.6 13v-3.4h4.8V13"/></symbol>
+  <symbol id="i-external" viewBox="0 0 16 16"><path d="M9.4 2.9h3.7v3.7"/><path d="M13.1 2.9 7.6 8.4"/><path d="M11.6 9.7v3.0a.5.5 0 0 1-.5.5H3.4a.5.5 0 0 1-.5-.5V4.9a.5.5 0 0 1 .5-.5h3.1"/></symbol>
+  <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.6 4.4 2.2 8l3.4 3.6M10.4 4.4 13.8 8l-3.4 3.6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.4" y="5.4" width="7.9" height="7.9" rx="1.2"/><path d="M10.6 5.4V3.9a1.2 1.2 0 0 0-1.2-1.2H3.9a1.2 1.2 0 0 0-1.2 1.2v5.5a1.2 1.2 0 0 0 1.2 1.2h1.5"/></symbol>
+  <symbol id="i-export" viewBox="0 0 16 16"><path d="M8 2.6v7.1"/><path d="M5.1 5.5 8 2.6l2.9 2.9"/><path d="M3 10.1v2.15a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5V10.1"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3.4 8h9.2"/></symbol>
+  <symbol id="i-square" viewBox="0 0 16 16"><rect x="3.4" y="3.4" width="9.2" height="9.2" rx="1.1"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 16 16"><rect x="3" y="5.2" width="7.8" height="7.8" rx="1.1"/><path d="M5.6 5.2V4a1 1 0 0 1 1-1h5.2a1 1 0 0 1 1 1v5.2a1 1 0 0 1-1 1h-1.2"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.7 5.2h10.6M2.7 10.8h10.6"/><circle cx="6" cy="5.2" r="1.5" fill="var(--panel)"/><circle cx="10.4" cy="10.8" r="1.5" fill="var(--panel)"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 4.9V8l2.2 1.5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 16 16"><path d="M8 2.5 13.4 5.4 8 8.3 2.6 5.4 8 2.5Z"/><path d="M2.6 8.4 8 11.3l5.4-2.9"/></symbol>
+  <symbol id="i-broom" viewBox="0 0 16 16"><path d="M9.9 2.6 13.4 6.1M11.2 4 6.4 8.8"/><path d="M6.4 8.8 4.2 13.4l4.6-2.2 2.4-2.4-4.8 0Z"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 16 16"><path d="M2.6 3.4h10.8L9.6 8.2v4.4l-3.2-1.7V8.2L2.6 3.4Z"/></symbol>
+</svg>
+
+<div class="app" id="app">
+
+  <!-- ===== 标题栏 ===== -->
+  <header class="titlebar">
+    <div class="titlebar-brand">
+      <div class="brand-mark">MC</div>
+      <span class="brand-text">MCDevStudio</span>
+    </div>
+
+    <div class="titlebar-center">
+      <button
+        class="icon-btn"
+        id="collapseBtn"
+        title="收起侧边栏"
+        aria-label="收起侧边栏"
+        aria-expanded="true"
+        aria-controls="sidebar"
+      >
+        <svg data-rotate><use href="#i-chevron-left" /></svg>
+      </button>
+    </div>
+
+    <div class="win-controls">
+      <button class="win-btn" id="winMin" title="最小化" aria-label="最小化">
+        <svg><use href="#i-minus" /></svg>
+      </button>
+      <button class="win-btn" id="winMax" title="最大化" aria-label="最大化">
+        <svg id="winMaxIcon"><use href="#i-square" /></svg>
+      </button>
+      <button class="win-btn close" id="winClose" title="关闭" aria-label="关闭">
+        <svg><use href="#i-close" /></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+
+    <!-- 拖拽调整侧边栏宽度 -->
+    <button
+      class="sidebar-resizer"
+      id="sidebarResizer"
+      type="button"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="调整侧边栏宽度"
+      tabindex="0"
+    ></button>
+
+    <!-- ===== 侧边栏 ===== -->
+    <aside class="sidebar" id="sidebar">
+      <button class="side-user" id="sideUser" aria-haspopup="menu">
+        <span class="avatar" id="sideAvatar">未</span>
+        <span class="side-user-meta">
+          <span class="side-user-name" id="sideUserName">未登录</span>
+          <span class="side-user-sub" id="sideUserSub">
+            <span id="sideUserState">登录后可下载游戏</span>
+            <span class="dot" id="sideUserDot"></span>
+          </span>
+        </span>
+        <span class="side-user-action">
+          <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <use href="#i-chevron-down" />
+          </svg>
+        </span>
+      </button>
+
+      <nav class="nav" id="nav">
+        <button class="nav-item active" data-page="home">
+          <svg><use href="#i-home" /></svg><span>首页</span>
+        </button>
+        <button class="nav-item" data-page="dev">
+          <svg><use href="#i-box" /></svg><span>开发</span>
+          <span class="nav-count" id="navDevCount">0</span>
+        </button>
+        <button class="nav-item" data-page="game">
+          <svg><use href="#i-game" /></svg><span>游戏</span>
+          <span class="nav-count" id="navGameCount">0</span>
+        </button>
+      </nav>
+
+      <div class="nav-foot">
+        <button class="nav-item" data-page="settings">
+          <svg><use href="#i-gear" /></svg><span>设置</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ===== 主区域 ===== -->
+    <main class="main" id="main">
+
+      <!-- ================= 首页 ================= -->
+      <section class="page" id="page-home">
+        <div class="page-body scroll" style="padding:0">
+
+          <div class="hero">
+            <div class="hero-main">
+              <div class="hero-eyebrow">
+                <span id="heroGreeting">欢迎回来</span>
+              </div>
+              <h1 class="hero-title" id="heroTitle">先挑一个项目，把改动跑进测试世界</h1>
+              <p class="hero-desc" id="heroDesc">
+                当前有 12 个可用存档与 3 个游戏环境。测完一版，日志会单独开窗显示。
+              </p>
+            </div>
+            <div class="hero-quick">
+              <button class="btn" data-open="modal-newproject">
+                <svg><use href="#i-plus" /></svg>新建项目
+              </button>
+              <button class="btn primary" data-open="modal-test" data-quick="1">
+                <svg><use href="#i-play" /></svg>开始测试
+              </button>
+            </div>
+          </div>
+
+          <div class="stats" id="homeStats">
+            <div class="stat">
+              <div class="stat-num" id="statProjects">6<span class="stat-unit">个</span></div>
+              <div class="stat-label">项目</div>
+            </div>
+            <div class="stat">
+              <div class="stat-num" id="statGames">3<span class="stat-unit">个</span></div>
+              <div class="stat-label">游戏环境</div>
+            </div>
+            <div class="stat">
+              <div class="stat-num" id="statWorlds">12<span class="stat-unit">个</span></div>
+              <div class="stat-label">可用存档</div>
+            </div>
+            <div class="stat">
+              <div class="stat-num" id="statDefault">3.10.0.448891</div>
+              <div class="stat-label">默认版本</div>
+            </div>
+          </div>
+
+          <div id="homeNotice"></div>
+
+          <div class="block">
+            <div class="block-head">
+              <span class="block-title">最近编辑</span>
+              <button class="block-link" data-goto="dev">全部项目</button>
+            </div>
+            <div class="recents" id="homeRecents"></div>
+          </div>
+
+          <div class="split">
+            <div>
+              <div class="block-head" style="padding-left:0;padding-right:0">
+                <span class="block-title">最近测试</span>
+              </div>
+              <div class="recents" id="homeTests"></div>
+            </div>
+            <div>
+              <div class="block-head" style="padding-left:0;padding-right:0">
+                <span class="block-title">游戏环境</span>
+                <button class="block-link" data-goto="game">管理</button>
+              </div>
+              <div class="recents" id="homeGames"></div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ================= 开发 ================= -->
+      <section class="page" id="page-dev" hidden>
+        <div class="page-head">
+          <div class="page-head-main">
+            <h1 class="page-title">开发</h1>
+            <div class="page-sub" id="devSub">6 个项目</div>
+          </div>
+          <div class="page-actions">
+            <button class="btn" id="btnImportProject">
+              <svg><use href="#i-upload" /></svg>导入项目
+            </button>
+            <button class="btn primary" data-open="modal-newproject">
+              <svg><use href="#i-plus" /></svg>新建项目
+            </button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="segmented" id="devFilter" role="tablist">
+            <button role="tab" data-filter="all" aria-selected="true">全部</button>
+            <button role="tab" data-filter="mod" aria-selected="false">模组</button>
+            <button role="tab" data-filter="recent" aria-selected="false">最近</button>
+          </div>
+          <div class="search">
+            <svg><use href="#i-search" /></svg>
+            <input type="text" id="devSearch" placeholder="搜索项目" aria-label="搜索项目" />
+          </div>
+          <span class="toolbar-spacer"></span>
+        </div>
+
+        <div class="page-body scroll">
+          <div class="grid-cards" id="projectGrid"></div>
+          <div id="devEmpty"></div>
+        </div>
+      </section>
+
+      <!-- ================= 游戏 ================= -->
+      <section class="page" id="page-game" hidden>
+        <div class="page-head">
+          <div class="page-head-main">
+            <h1 class="page-title">游戏</h1>
+            <div class="page-sub" id="gameSub">3 个环境</div>
+          </div>
+          <div class="page-actions">
+            <button class="btn" data-open="modal-import">
+              <svg><use href="#i-folder" /></svg>导入游戏
+            </button>
+            <button class="btn primary" data-open="modal-download">
+              <svg><use href="#i-download" /></svg>下载游戏
+            </button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="segmented" id="gameFilter" role="tablist">
+            <button role="tab" data-filter="all" aria-selected="true">全部</button>
+            <button role="tab" data-filter="ok" aria-selected="false">可用</button>
+            <button role="tab" data-filter="bad" aria-selected="false">异常</button>
+          </div>
+          <span class="toolbar-spacer"></span>
+          <button class="btn sm ghost" id="btnCheckAll">
+            <svg><use href="#i-refresh" /></svg>检查全部
+          </button>
+        </div>
+
+        <div class="page-body scroll">
+          <div class="rows" id="gameList"></div>
+          <div id="gameEmpty"></div>
+        </div>
+      </section>
+
+      <!-- ================= 设置 ================= -->
+      <section class="page" id="page-settings" hidden>
+        <div class="page-head">
+          <div class="page-head-main">
+            <h1 class="page-title">设置</h1>
+          </div>
+        </div>
+
+        <div class="page-body scroll">
+          <div class="settings-layout">
+            <nav class="settings-nav" id="settingsNav">
+              <button class="active" data-pane="account">账号与安全</button>
+              <button data-pane="game">游戏</button>
+              <button data-pane="dev">开发测试</button>
+              <button data-pane="appearance">外观</button>
+              <button data-pane="about">关于</button>
+            </nav>
+
+            <div class="settings-panes">
+
+              <!-- 账号 -->
+              <div class="pane" id="pane-account">
+                <div class="pane-title">账号与安全</div>
+                <div class="pane-desc">登录凭据保存在本机，密码不入库。</div>
+
+                <div class="account-card" id="accountCard">
+                  <div class="account-avatar" id="accountAvatar">未</div>
+                  <div class="account-meta">
+                    <div class="account-name" id="accountName">
+                      未登录
+                    </div>
+                    <div class="account-sub" id="accountSub">登录后可下载游戏版本</div>
+                  </div>
+                  <button class="btn sm" id="btnLogin">登录</button>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">保持登录</div>
+                    <div class="setting-desc">凭据加密保存在本机，过期自动刷新</div>
+                  </div>
+                  <div class="setting-control">
+                    <span class="switch">
+                      <input type="checkbox" id="setKeepLogin" checked />
+                      <span class="track"></span>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">清除本地登录凭据</div>
+                    <div class="setting-desc">不影响项目、世界与游戏配置</div>
+                  </div>
+                  <div class="setting-control">
+                    <button class="btn sm danger" id="btnClearAuth">清除</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 游戏 -->
+              <div class="pane" id="pane-game" hidden>
+                <div class="pane-title">游戏</div>
+                <div class="pane-desc">游戏环境是全局资源，所有项目共用。</div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">默认游戏版本</div>
+                    <div class="setting-desc">项目未单独指定时使用</div>
+                  </div>
+                  <div class="setting-control">
+                    <select class="select" id="setDefaultGame"></select>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">游戏安装目录</div>
+                    <div class="setting-desc">下载的游戏版本存放于此</div>
+                  </div>
+                  <div class="setting-control">
+                    <div class="path-picker">
+                      <input class="input" id="setGameRoot" readonly value="" />
+                      <button class="btn sm" id="btnPickGameRoot">选择</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">启动时检查游戏文件</div>
+                    <div class="setting-desc">只做快速检查，不计算全量校验和</div>
+                  </div>
+                  <div class="setting-control">
+                    <span class="switch">
+                      <input type="checkbox" id="setAutoCheck" checked />
+                      <span class="track"></span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 开发测试 -->
+              <div class="pane" id="pane-dev" hidden>
+                <div class="pane-title">开发测试</div>
+                <div class="pane-desc">影响测试世界启动与模组热重载。</div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">热重载按键</div>
+                    <div class="setting-desc">在游戏内按下即重载 MODSDK 脚本</div>
+                  </div>
+                  <div class="setting-control">
+                    <button class="keycap-input" id="setReloadKey">F8</button>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">重载后聊天提示</div>
+                    <div class="setting-desc">服务端不可用时退回左上角提示</div>
+                  </div>
+                  <div class="setting-control">
+                    <span class="switch">
+                      <input type="checkbox" id="setReloadNotify" checked />
+                      <span class="track"></span>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">日志噪音过滤</div>
+                    <div class="setting-desc">滤除纹理缺失等引擎噪音行</div>
+                  </div>
+                  <div class="setting-control">
+                    <span class="switch">
+                      <input type="checkbox" id="setLogFilter" checked />
+                      <span class="track"></span>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">测试存档位置</div>
+                    <div class="setting-desc">读取存档为只读，新建世界写入游戏目录</div>
+                  </div>
+                  <div class="setting-control">
+                    <span class="badge" style="font-family:var(--font-mono)">%APPDATA%\MinecraftPE_Netease</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 外观 -->
+              <div class="pane" id="pane-appearance" hidden>
+                <div class="pane-title">外观</div>
+                <div class="pane-desc">主题与动效偏好。</div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">主题</div>
+                  </div>
+                  <div class="setting-control">
+                    <select class="select" id="setTheme">
+                      <option value="light">浅色</option>
+                      <option value="dark">深色</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">减弱动效</div>
+                    <div class="setting-desc">关闭过渡与扫光动画</div>
+                  </div>
+                  <div class="setting-control">
+                    <span class="switch">
+                      <input type="checkbox" id="setReduceMotion" />
+                      <span class="track"></span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 关于 -->
+              <div class="pane" id="pane-about" hidden>
+                <div class="pane-title">关于</div>
+                <div class="pane-desc">MCDevStudio 是面向网易版开发者的本地工具。</div>
+
+                <div class="about-grid">
+                  <div class="about-row">
+                    <span class="about-key">版本</span>
+                    <span class="about-val" id="aboutVersion">0.1.0</span>
+                  </div>
+                  <div class="about-row">
+                    <span class="about-key">运行时</span>
+                    <span class="about-val" id="aboutRuntime">Electron</span>
+                  </div>
+                  <div class="about-row">
+                    <span class="about-key">数据目录</span>
+                    <span class="about-val">%LOCALAPPDATA%\MCDevStudio</span>
+                  </div>
+                  <div class="about-row">
+                    <span class="about-key">控制台字体</span>
+                    <span class="about-val">JetBrains Mono</span>
+                  </div>
+                </div>
+
+                <div class="license-note">
+                  JetBrains Mono 以 SIL Open Font License 1.1 授权随本软件分发，许可全文随安装包提供。
+                </div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- ================= 用户菜单 ================= -->
+<div class="ctxmenu" id="userMenu" hidden style="min-width:168px">
+  <button class="ctx-item" data-user-act="switch">
+    <svg><use href="#i-refresh" /></svg>切换账号
+  </button>
+  <button class="ctx-item" data-user-act="logout">
+    <svg><use href="#i-external" /></svg>退出登录
+  </button>
+</div>
+
+<!-- ================= 项目右键菜单 ================= -->
+<div class="ctxmenu" id="ctxmenu" hidden>
+  <button class="ctx-item" data-act="config"><svg><use href="#i-sliders" /></svg>配置</button>
+  <button class="ctx-item" data-act="folder"><svg><use href="#i-folder" /></svg>打开目录</button>
+  <button class="ctx-item" data-act="vscode"><svg><use href="#i-code" /></svg>通过 VSCode 打开</button>
+  <button class="ctx-item" data-act="export"><svg><use href="#i-export" /></svg>导出</button>
+  <button class="ctx-item" data-act="copy"><svg><use href="#i-copy" /></svg>复制</button>
+  <div class="ctx-sep"></div>
+  <button class="ctx-item" data-act="pin"><svg><use href="#i-pin" /></svg><span class="ctx-label">置顶</span></button>
+  <button class="ctx-item" data-act="remove"><svg><use href="#i-minus" /></svg>移除</button>
+  <button class="ctx-item" data-act="delete"><svg><use href="#i-trash" /></svg>删除</button>
+</div>
+
+<!-- ================= 新建项目 ================= -->
+<div class="overlay" id="modal-newproject" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="npTitle">
+    <div class="modal-head">
+      <h2 id="npTitle">新建项目</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+
+    <div class="modal-body">
+      <div class="field">
+        <label class="field-label" for="npTitleInput">作品名称</label>
+        <input class="input" id="npTitleInput" placeholder="暮色森林" value="螃蟹" />
+      </div>
+
+      <div class="field" id="npNameField">
+        <label class="field-label" for="npName">
+          项目名称
+          <button type="button" class="hint" data-tip="实际文件夹名，用于导出与模板" aria-label="实际文件夹名，用于导出与模板"><svg><use href="#i-info" /></svg></button>
+        </label>
+        <input class="input" id="npName" placeholder="Crab" value="Crab" />
+        <div class="field-error">不能包含空格与 \ / : * ? " &lt; &gt; |</div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label class="field-label" for="npType">类型</label>
+          <select class="select" id="npType">
+            <option value="mod">模组</option>
+            <option value="map" disabled>地图（暂未开放）</option>
+          </select>
+        </div>
+        <div class="field" id="npNsField">
+          <label class="field-label" for="npNs">
+            命名空间
+            <button type="button" class="hint" data-tip="新建物品、实体、方块的前缀" aria-label="新建物品、实体、方块的前缀"><svg><use href="#i-info" /></svg></button>
+          </label>
+          <input class="input" id="npNs" placeholder="thcrab" value="thcrab" />
+          <div class="field-error">仅允许小写字母、数字与下划线，且不能以数字开头</div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="npTemplate">模板</label>
+        <select class="select" id="npTemplate">
+          <option value="blank">空白模组</option>
+          <option value="item">物品扩展</option>
+          <option value="block">方块包</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="npLocation">存放位置</label>
+        <div class="path-picker">
+          <input class="input" id="npLocation" readonly value="D:\MCProjects" />
+          <button class="btn" id="btnPickProjectRoot">选择</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" id="btnCreateProject">创建</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 开发测试 ================= -->
+<div class="overlay" id="modal-test" hidden>
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="mtTitle">
+    <div class="modal-head">
+      <h2 id="mtTitle">开发测试</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+
+    <div class="modal-body">
+      <div class="runbar" id="mtRunning" hidden>
+        <span class="dot ok"></span>
+        <span class="runbar-text" id="mtRunningText">测试运行中</span>
+        <button class="btn xs danger" id="btnStopTest">停止测试</button>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="mtGame">测试版本</label>
+        <select class="select" id="mtGame"></select>
+      </div>
+
+      <div class="field">
+        <label class="field-label">世界选择</label>
+        <div class="subform" id="mtWorlds"></div>
+      </div>
+
+      <div class="field">
+        <label class="field-label">加载模组</label>
+        <div class="subform" id="mtMods"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label class="field-label" for="mtPlayer">玩家名称</label>
+          <input class="input" id="mtPlayer" value="Steve" />
+        </div>
+        <div class="field">
+          <label class="field-label" for="mtSkin">皮肤</label>
+          <select class="select" id="mtSkin">
+            <option value="steve">史蒂夫</option>
+            <option value="alex">艾利克斯</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field" id="mtEngineField">
+        <label class="field-label" for="mtEngine">
+          渲染引擎
+          <button type="button" class="hint" data-tip="需与客户端类型一致，选错将无法进入世界" aria-label="需与客户端类型一致，选错将无法进入世界"><svg><use href="#i-info" /></svg></button>
+        </label>
+        <select class="select" id="mtEngine"></select>
+        <div class="field-hint" id="mtEngineHint"></div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <span class="lead" id="mtLead">热重载按键 F8</span>
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" id="btnStartTest">开始测试</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 新建世界（覆盖于开发测试之上） ================= -->
+<div class="overlay lv2" id="modal-world" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
+    <div class="modal-head">
+      <h2 id="mwTitle">新建世界</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+
+    <div class="modal-body">
+      <div class="field">
+        <label class="field-label" for="mwName">世界名称</label>
+        <input class="input" id="mwName" value="螃蟹开发测试" />
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="mwSeed">种子</label>
+        <input class="input" id="mwSeed" placeholder="留空则随机" />
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label class="field-label" for="mwMode">游戏模式</label>
+          <select class="select" id="mwMode">
+            <option value="1">创造</option>
+            <option value="0">生存</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="mwDifficulty">难度</label>
+          <select class="select" id="mwDifficulty">
+            <option value="0">和平</option>
+            <option value="1">简单</option>
+            <option value="2" selected>普通</option>
+            <option value="3">困难</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label class="field-label" for="mwPermission">默认权限等级</label>
+          <select class="select" id="mwPermission">
+            <option value="1">成员</option>
+            <option value="2">访客</option>
+            <option value="3">操作员</option>
+            <option value="4">自定义</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="mwType">世界类型</label>
+          <select class="select" id="mwType">
+            <option value="1">无限</option>
+            <option value="2">超平坦</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="switch-group">
+        <label class="switch-row">
+          <span>作弊总开关</span>
+          <span class="switch">
+            <input type="checkbox" id="mwCheat" checked />
+            <span class="track"></span>
+          </span>
+        </label>
+        <label class="switch-row">
+          <span>初始地图</span>
+          <span class="switch">
+            <input type="checkbox" id="mwMap" />
+            <span class="track"></span>
+          </span>
+        </label>
+        <label class="switch-row">
+          <span>奖励物品</span>
+          <span class="switch">
+            <input type="checkbox" id="mwBonus" />
+            <span class="track"></span>
+          </span>
+        </label>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="mwLevelId">存档标识</label>
+        <input class="input" id="mwLevelId" readonly style="font-family:var(--font-mono)" />
+        <div class="field-hint">新建后写入游戏存档目录，可在列表里复用</div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" id="btnCreateWorld">创建</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 导入游戏 ================= -->
+<div class="overlay" id="modal-import" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="miTitle">
+    <div class="modal-head">
+      <h2 id="miTitle">导入游戏</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+
+    <div class="modal-body">
+      <div class="field">
+        <label class="field-label" for="miPath">游戏目录</label>
+        <div class="path-picker">
+          <input class="input" id="miPath" readonly placeholder="选择一个包含版本子目录的根目录" />
+          <button class="btn" id="btnPickImport">选择</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label">识别结果</label>
+        <div class="subform" id="miResult">
+          <div class="subform-empty">选择目录后自动识别版本</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" id="btnDoImport" aria-disabled="true">导入</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 下载游戏 ================= -->
+<div class="overlay" id="modal-download" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mdTitle">
+    <div class="modal-head">
+      <h2 id="mdTitle">下载游戏</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+
+    <div class="modal-body">
+      <div class="field">
+        <label class="field-label" for="mdVersion">游戏版本</label>
+        <select class="select" id="mdVersion"></select>
+        <div class="field-hint" id="mdVersionHint"></div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="mdRoot">下载目录</label>
+        <div class="path-picker">
+          <input class="input" id="mdRoot" readonly placeholder="首次下载需选择安装根目录" />
+          <button class="btn" id="btnPickDownloadRoot">选择</button>
+        </div>
+      </div>
+
+      <div id="mdProgress"></div>
+
+      <div class="notice" style="margin:0" id="mdNotice">
+        <span class="notice-icon"><svg><use href="#i-alert" /></svg></span>
+        <span class="notice-body">
+          <span class="notice-title">需要登录开发者账号</span>
+          <span class="notice-desc">版本清单由网易开发者平台签发，未登录无法获取下载地址。</span>
+        </span>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" id="btnStartDownload" aria-disabled="true">开始下载</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 登录 ================= -->
+<div class="overlay" id="modal-login" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mlTitle" style="width:392px">
+    <div class="modal-head">
+      <h2 id="mlTitle">登录 MCDevStudio</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+
+    <div class="modal-body">
+      <div class="field" id="mlAccountField">
+        <label class="field-label" for="mlAccount">账号</label>
+        <input class="input" id="mlAccount" placeholder="手机号、邮箱或通行证账号" autocomplete="username" />
+        <div class="field-error">请输入账号</div>
+      </div>
+
+      <div class="field" id="mlPasswordField">
+        <label class="field-label" for="mlPassword">密码</label>
+        <input class="input" id="mlPassword" type="password" placeholder="不保存在本地" autocomplete="current-password" />
+        <div class="field-error">请输入密码</div>
+      </div>
+
+      <div class="field hidden" id="mlCaptchaField">
+        <label class="field-label" for="mlCaptcha">验证码</label>
+        <input class="input" id="mlCaptcha" placeholder="风控触发时必填" />
+        <div class="field-error">验证码不正确</div>
+      </div>
+
+      <div class="switch-group">
+        <label class="switch-row">
+          <span>保持登录</span>
+          <span class="switch">
+            <input type="checkbox" id="mlKeep" checked />
+            <span class="track"></span>
+          </span>
+        </label>
+      </div>
+
+      <div class="agree-row">
+        <input type="checkbox" class="checkbox" id="mlAgree" />
+        <span class="agree-text">
+          我已阅读并同意
+          <button type="button" class="agree-link" id="linkTerms">用户协议</button>
+          与
+          <button type="button" class="agree-link" id="linkPrivacy">隐私政策</button>
+        </span>
+      </div>
+    </div>
+
+    <div class="modal-foot" style="justify-content:stretch">
+      <button class="btn primary" id="btnDoLogin" style="width:100%;height:34px;border-radius:var(--r-pill)" aria-disabled="true">
+        登录
+      </button>
+    </div>
+
+    <div style="padding:0 16px 14px;text-align:center">
+      <button class="block-link" id="btnLoginHelp">无法登录？</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 项目配置 ================= -->
+<div class="overlay" id="modal-config" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mcTitle">
+    <div class="modal-head">
+      <h2 id="mcTitle">项目配置</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+
+    <div class="modal-body">
+      <div class="field">
+        <label class="field-label">项目</label>
+        <input class="input" id="mcName" readonly />
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="mcGame">默认游戏版本</label>
+        <select class="select" id="mcGame"></select>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="mcWorld">默认世界</label>
+        <select class="select" id="mcWorld"></select>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="mcNamespace">命名空间</label>
+        <input class="input" id="mcNamespace" />
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" id="btnSaveConfig">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 通用确认 ================= -->
+<div class="overlay" id="modal-confirm" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cfTitle" style="width:376px">
+    <div class="modal-head">
+      <h2 id="cfTitle">确认</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+    <div class="modal-body">
+      <p id="cfBody" style="font-size:var(--fs-sm);color:var(--text-2);line-height:1.6"></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" id="cfOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,731 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const { CoreClient } = require('./src/main/core-client');
+
+const ROOT = __dirname;
+const RENDERER = path.join(ROOT, 'src', 'renderer');
+const SHOT_DIR = path.join(ROOT, 'build', 'shots');
+
+const core = new CoreClient();
+
+const shotArg = process.argv.find((value) => value.startsWith('--shot'));
+const SHOT_TARGET = shotArg ? (shotArg.includes('=') ? shotArg.split('=')[1] : 'home') : null;
+
+const auditArg = process.argv.find((value) => value.startsWith('--audit'));
+const AUDIT_TARGET = auditArg ? (auditArg.includes('=') ? auditArg.split('=')[1] : 'home') : null;
+
+const evalArg = process.argv.find(
+  (value) => value === '--eval' || (value.startsWith('--eval=') && !value.startsWith('--eval-file'))
+);
+const EVAL_TARGET = evalArg ? (evalArg.includes('=') ? evalArg.split('=')[1] : 'home') : null;
+const EVAL_FILE = process.argv.find((value) => value.startsWith('--eval-file='));
+
+// --menu-check：打印应用菜单的加速键与菜单栏可见性，用于确认快捷方式
+const MENU_CHECK = process.argv.includes('--menu-check');
+
+// --prep=<脚本名>：截图前先执行 tools/ 下的预处理脚本，
+// 把界面推进到需要真实数据支撑的状态（例如已有测试在跑）
+const PREP_FILE = process.argv.find((value) => value.startsWith('--prep='));
+
+let mainWindow = null;
+let logWindow = null;
+
+/**
+ * 跨窗口外观状态。
+ * 主题与动效偏好以主进程为准：新建窗口在加载前注入，
+ * 切换时广播给所有已存在的窗口，避免子窗口各说各话。
+ */
+const appearance = {
+  theme: 'light',
+  reduceMotion: false
+};
+
+function appearancePayload() {
+  return { theme: appearance.theme, reduceMotion: appearance.reduceMotion };
+}
+
+function broadcastAppearance() {
+  const payload = appearancePayload();
+  BrowserWindow.getAllWindows().forEach((win) => {
+    if (win.isDestroyed()) return;
+    win.webContents.send('appearance:changed', payload);
+  });
+}
+
+function applyNativeAppearance(win) {
+  if (!win || win.isDestroyed()) return;
+  const dark = appearance.theme === 'dark';
+  // 原生层同步：标题栏/边框的暗色由系统决定，需显式告知
+  win.setBackgroundColor(dark ? '#1a1917' : '#f0eeea');
+}
+
+/**
+ * 单实例约束。
+ *
+ * 拿不到锁通常有两种原因，必须区分开告诉用户，否则表现为「双击没反应」：
+ *   1. 已有一个实例在运行 —— 正常情况，聚焦已有窗口即可
+ *   2. 数据目录不可写，锁文件创建不出来 —— 环境问题，需要用户知情
+ *
+ * 判断依据：拿不到锁之后，检查锁文件所在目录是否可写。
+ * 不可写时用错误框明确告知路径，而不是静默 quit。
+ */
+function acquireSingleInstance() {
+  if (app.requestSingleInstanceLock()) return true;
+
+  // 拿不到锁：先确认是不是「数据目录不可写」这种需要用户处理的情况
+  const userData = app.getPath('userData');
+  let writable = true;
+  try {
+    fs.mkdirSync(userData, { recursive: true });
+    const probe = path.join(userData, '.mcdev-write-probe');
+    fs.writeFileSync(probe, 'ok');
+    fs.unlinkSync(probe);
+  } catch {
+    writable = false;
+  }
+
+  const title = writable ? 'MCDevStudio 已在运行' : 'MCDevStudio 无法启动';
+  const body = writable
+    ? '已经有一个 MCDevStudio 实例正在运行。\n\n' +
+      '如果看不到它的窗口，请在任务管理器中结束残留的 electron 进程后重试。'
+    : '数据目录不可写，因此无法创建单实例锁文件。\n\n' +
+      `数据目录：${userData}\n\n` +
+      '请检查该目录的访问权限，或以有权限的账户运行本软件。';
+
+  // 自动化模式（截图/审计/eval）不能弹模态框，否则脚本会一直等在那里。
+  // 这些模式本来就该独占运行，直接打日志后退出即可。
+  if (isAutomationMode()) {
+    console.error(`[startup] ${title}：${body.replace(/\n+/g, ' ')}`);
+  } else {
+    dialog.showErrorBox(title, body);
+  }
+
+  app.quit();
+  return false;
+}
+
+/** 是否为自动化运行模式（截图 / 审计 / DOM 探针 / 菜单检查） */
+function isAutomationMode() {
+  return Boolean(SHOT_TARGET || AUDIT_TARGET || EVAL_TARGET || MENU_CHECK || PREP_FILE);
+}
+
+acquireSingleInstance();
+
+app.on('second-instance', () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
+
+function harden(contents) {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('file://')) event.preventDefault();
+  });
+}
+
+function attachWindowState(win) {
+  const relay = () => {
+    if (win.isDestroyed()) return;
+    win.webContents.send('win:state', { maximized: win.isMaximized() });
+  };
+  win.on('maximize', relay);
+  win.on('unmaximize', relay);
+}
+
+function createMainWindow() {
+  const win = new BrowserWindow({
+    width: 1320,
+    height: 860,
+    minWidth: 1040,
+    minHeight: 680,
+    show: false,
+    frame: false,
+    backgroundColor: '#f0eeea',
+    title: 'MCDevStudio',
+    webPreferences: {
+      preload: path.join(ROOT, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false
+    }
+  });
+
+  harden(win.webContents);
+  attachWindowState(win);
+  applyNativeAppearance(win);
+  // 菜单栏保持隐藏，但加速键仍由应用菜单提供
+  if (process.platform !== 'darwin') win.setMenuBarVisibility(false);
+  win.loadFile(path.join(RENDERER, 'index.html'));
+  win.once('ready-to-show', () => win.show());
+  win.on('closed', () => {
+    mainWindow = null;
+  });
+
+  return win;
+}
+
+function createLogWindow() {
+  if (logWindow && !logWindow.isDestroyed()) {
+    if (logWindow.isMinimized()) logWindow.restore();
+    logWindow.focus();
+    return logWindow;
+  }
+
+  const win = new BrowserWindow({
+    width: 980,
+    height: 640,
+    minWidth: 640,
+    minHeight: 380,
+    show: false,
+    frame: false,
+    backgroundColor: '#f0eeea',
+    title: '测试日志',
+    parent: mainWindow || undefined,
+    webPreferences: {
+      preload: path.join(ROOT, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false
+    }
+  });
+
+  harden(win.webContents);
+  attachWindowState(win);
+  applyNativeAppearance(win);
+  if (process.platform !== 'darwin') win.setMenuBarVisibility(false);
+  win.loadFile(path.join(RENDERER, 'log', 'index.html'));
+  win.once('ready-to-show', () => win.show());
+  win.on('closed', () => {
+    logWindow = null;
+  });
+
+  logWindow = win;
+  return win;
+}
+
+function registerIpc() {
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    platform: process.platform,
+    packaged: app.isPackaged
+  }));
+
+  // 外观：新建窗口加载后主动拉取一次，保证与主窗口一致
+  ipcMain.handle('appearance:get', () => appearancePayload());
+
+  // 外观：任一窗口切换后，以它为准并向全部窗口广播
+  ipcMain.handle('appearance:set', (_event, payload) => {
+    if (payload && typeof payload.theme === 'string') {
+      appearance.theme = payload.theme === 'dark' ? 'dark' : 'light';
+    }
+    if (payload && typeof payload.reduceMotion === 'boolean') {
+      appearance.reduceMotion = payload.reduceMotion;
+    }
+
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (!win.isDestroyed()) applyNativeAppearance(win);
+    });
+    broadcastAppearance();
+
+    return appearancePayload();
+  });
+
+  ipcMain.on('win:minimize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win) win.minimize();
+  });
+
+  ipcMain.on('win:toggle-maximize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return;
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+  });
+
+  ipcMain.on('win:close', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win) win.close();
+  });
+
+  ipcMain.handle('win:is-maximized', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return win ? win.isMaximized() : false;
+  });
+
+  ipcMain.handle('dialog:select-directory', async (event, options) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showOpenDialog(win, {
+      title: (options && options.title) || '选择目录',
+      defaultPath: (options && options.defaultPath) || undefined,
+      buttonLabel: '选择',
+      properties: ['openDirectory', 'createDirectory']
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
+
+  ipcMain.handle('shell:open-path', async (_event, target) => {
+    if (typeof target !== 'string' || !target) return false;
+    const error = await shell.openPath(target);
+    return error === '';
+  });
+
+  // ── 业务内核调用 ──
+  ipcMain.handle('core:invoke', async (_event, method, params) => {
+    return core.invoke(method, params || {});
+  });
+
+  ipcMain.handle('core:status', () => ({
+    running: core.ready,
+    binary: core.resolveBinary(ROOT, app.isPackaged)
+  }));
+
+  ipcMain.handle('shell:open-external', async (_event, url) => {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false;
+    // 测试模式下只记录不真的拉起浏览器，避免自动化时弹出一堆窗口
+    if (process.env.MCDEV_DRY_RUN === '1') {
+      console.log('EXTERNAL_URL ' + url);
+      return true;
+    }
+    await shell.openExternal(url);
+    return true;
+  });
+
+  ipcMain.on('log:open', () => {
+    createLogWindow();
+  });
+
+  ipcMain.on('log:close', () => {
+    if (logWindow && !logWindow.isDestroyed()) logWindow.close();
+  });
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function captureShot(win, target, prepFile) {
+  fs.mkdirSync(SHOT_DIR, { recursive: true });
+  const name = String(target).replace(/[^\w-]/g, '');
+  const out = path.join(SHOT_DIR, `${name}.png`);
+
+  try {
+    // 等待渲染进程完成模块初始化
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const ready = await win.webContents.executeJavaScript(
+        `typeof window.MC_TEST === 'function'`,
+        true
+      );
+      if (ready) break;
+      await sleep(100);
+    }
+
+    await win.webContents.executeJavaScript(
+      `window.MC_TEST ? window.MC_TEST(${JSON.stringify(target)}) : null; true;`,
+      true
+    );
+
+    // 预处理脚本：用于先把界面推进到某个真实状态（如已有测试在跑）
+    if (prepFile) {
+      const prep = fs.readFileSync(path.join(ROOT, 'tools', prepFile), 'utf8');
+      try {
+        const result = await win.webContents.executeJavaScript(prep, true);
+        console.log('PREP_RESULT ' + JSON.stringify(result, null, 2));
+      } catch (error) {
+        console.error('PREP_FAIL ' + (error && error.message ? error.message : String(error)));
+      }
+    }
+
+    await sleep(800);
+    const image = await win.capturePage();
+    fs.writeFileSync(out, image.toPNG());
+    console.log(`SHOT_SAVED ${out}`);
+  } catch (error) {
+    console.error('SHOT_FAIL', error && error.stack ? error.stack : String(error));
+  }
+
+  await sleep(150);
+  app.exit(0);
+}
+
+function traceConsole(win) {
+  win.webContents.on('console-message', (...args) => {
+    const first = args[0];
+    const isEvent = first && typeof first === 'object' && 'level' in first;
+    const level = isEvent ? first.level : args[1];
+    const message = isEvent ? first.message : args[2];
+    console.log(`[renderer:${level}] ${message}`);
+  });
+  win.webContents.on('did-fail-load', (_event, code, description, url) => {
+    console.error(`[load-fail] ${code} ${description} ${url}`);
+  });
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[renderer-gone]', details.reason);
+  });
+}
+
+async function runAudit(win, target) {
+  const scriptPath = path.join(ROOT, 'tools', 'clip-audit.js');
+  if (!fs.existsSync(scriptPath)) {
+    console.error('AUDIT_MISSING', scriptPath);
+    app.exit(1);
+    return;
+  }
+
+  const auditSource = fs.readFileSync(scriptPath, 'utf8');
+
+  try {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const ready = await win.webContents.executeJavaScript(
+        `typeof window.MC_TEST === 'function'`,
+        true
+      );
+      if (ready) break;
+      await sleep(100);
+    }
+
+    await win.webContents.executeJavaScript(
+      `window.MC_TEST ? window.MC_TEST(${JSON.stringify(target)}) : null; true;`,
+      true
+    );
+    await sleep(500);
+
+    const result = await win.webContents.executeJavaScript(
+      `(${auditSource})({ viewport: true, hover: true })`,
+      true
+    );
+
+    console.log('AUDIT_RESULT ' + JSON.stringify(result, null, 2));
+  } catch (error) {
+    console.error('AUDIT_FAIL', error && error.stack ? error.stack : String(error));
+  }
+
+  await sleep(150);
+  app.exit(0);
+}
+
+async function captureLogProbe(win, file) {
+  try {
+    await sleep(1200);
+    const probe = fs.readFileSync(path.join(ROOT, 'tools', file), 'utf8');
+    const result = await win.webContents.executeJavaScript(probe, true);
+    console.log('EVAL_RESULT ' + JSON.stringify(result, null, 2));
+  } catch (error) {
+    console.error('EVAL_FAIL', error && error.stack ? error.stack : String(error));
+  }
+  await sleep(120);
+  app.exit(0);
+}
+
+/** 日志窗截图：可选先执行一个预处理脚本（如设置字号） */
+async function captureLogShot(win, target, prepFile, prepArg) {
+  try {
+    await sleep(1200);
+    if (prepFile) {
+      const prep = fs.readFileSync(path.join(ROOT, 'tools', prepFile), 'utf8');
+      try {
+        const applied = await win.webContents.executeJavaScript(
+          `(async () => {
+             ${prep}
+             await window.MC_TEST_ZOOM(${JSON.stringify(prepArg)});
+             return String(getComputedStyle(document.getElementById('console')).fontSize);
+           })()`,
+          true
+        );
+        console.log('PREP_APPLIED ' + applied);
+      } catch (error) {
+        console.error('PREP_FAIL ' + (error && error.message ? error.message : String(error)));
+      }
+      await sleep(400);
+    }
+  } catch (error) {
+    console.error('PREP_FAIL', error && error.stack ? error.stack : String(error));
+  }
+  await captureShot(win, target);
+}
+
+async function runEval(win, target) {  try {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const ready = await win.webContents.executeJavaScript(
+        `typeof window.MC_TEST === 'function'`,
+        true
+      );
+      if (ready) break;
+      await sleep(100);
+    }
+
+    await win.webContents.executeJavaScript(
+      `window.MC_TEST ? window.MC_TEST(${JSON.stringify(target)}) : null; true;`,
+      true
+    );
+    await sleep(400);
+
+    const probe = EVAL_FILE
+      ? fs.readFileSync(path.join(ROOT, 'tools', EVAL_FILE.split('=')[1]), 'utf8')
+      : 'document.title';
+
+    const result = await win.webContents.executeJavaScript(probe, true);
+    console.log('EVAL_RESULT ' + JSON.stringify(result, null, 2));
+  } catch (error) {
+    console.error('EVAL_FAIL', error && error.stack ? error.stack : String(error));
+  }
+
+  await sleep(120);
+  app.exit(0);
+}
+
+/**
+ * 隐藏菜单栏。
+ * Menu.setApplicationMenu(null) 会连带移除菜单的默认加速键
+ * （DevTools / 刷新 / 缩放 / 复制粘贴等），所以这里改为
+ * 挂一个不可见的菜单：保留加速键，界面上看不到。
+ */
+function installHiddenMenu() {
+  const template = [
+    {
+      label: '视图',
+      submenu: [
+        { role: 'reload' },
+        { role: 'forceReload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' }
+      ]
+    },
+    {
+      label: '编辑',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' }
+      ]
+    }
+  ];
+
+  const menu = Menu.buildFromTemplate(template);
+  Menu.setApplicationMenu(menu);
+
+  // 关键：在 Windows/Linux 上把菜单栏本身藏起来，窗口外观保持不变，
+  // 但菜单项的加速键依然生效。
+  if (process.platform !== 'darwin') {
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (!win.isDestroyed()) win.setMenuBarVisibility(false);
+    });
+  }
+
+  return menu;
+}
+
+app.whenReady().then(() => {
+  const menu = installHiddenMenu();
+  registerIpc();
+
+  // 启动业务内核；失败不阻塞界面，前端会显示降级状态
+  const binary = core.resolveBinary(ROOT, app.isPackaged);
+  core.start(binary).catch((error) => {
+    console.error('[core] 启动失败:', error.message);
+  });
+
+  core.on('exit', ({ code }) => {
+    console.error('[core] 已退出，code =', code);
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (!win.isDestroyed()) {
+        win.webContents.send('core:event', { kind: 'CoreExited', code });
+      }
+    });
+  });
+
+  mainWindow = createMainWindow();
+  traceConsole(mainWindow);
+
+  if (MENU_CHECK) {
+    mainWindow.webContents.once('did-finish-load', async () => {
+      await sleep(400);
+      const items = [];
+      const walk = (m) => {
+        for (const item of m.items) {
+          if (item.submenu) walk(item.submenu);
+          else if (item.role) items.push({ role: item.role, accel: item.accelerator || '(来自角色)' });
+        }
+      };
+      walk(menu);
+
+      console.log(
+        'MENU_CHECK ' +
+          JSON.stringify(
+            {
+              roles: items,
+              menuBarVisible: mainWindow.isMenuBarVisible(),
+              autoHide: mainWindow.isMenuBarAutoHide(),
+              devToolsKeyInMenu: items.some(
+                (i) => i.role.toLowerCase() === 'toggledevtools'
+              ),
+              devToolsAccel: items
+                .filter((i) => i.role.toLowerCase() === 'toggledevtools')
+                .map((i) => i.accel),
+              pasteAccel: items
+                .filter((i) => i.role.toLowerCase() === 'paste')
+                .map((i) => i.accel)
+            },
+            null,
+            2
+          )
+      );
+
+      // 实测：通过菜单角色真的触发一次 DevTools，确认可打开
+      try {
+        mainWindow.webContents.openDevTools({ mode: 'detach' });
+        await sleep(700);
+        const opened = mainWindow.webContents.isDevToolsOpened();
+        console.log('DEVTOOLS_OPENED ' + opened);
+        mainWindow.webContents.closeDevTools();
+
+        // 再测快捷键：模拟 Ctrl+Shift+I 的 before-input-event
+        await sleep(300);
+        let intercepted = false;
+        mainWindow.webContents.once('before-input-event', (_e, input) => {
+          if (input.control && input.shift && input.key.toLowerCase() === 'i') {
+            intercepted = true;
+          }
+        });
+        mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'I', modifiers: ['control', 'shift'] });
+        mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'I', modifiers: ['control', 'shift'] });
+        await sleep(600);
+        console.log('HOTKEY_INTERCEPTED ' + intercepted);
+      } catch (error) {
+        console.error('DEVTOOLS_FAIL ' + (error && error.message));
+      }
+      await sleep(120);
+      app.exit(0);
+    });
+    return;
+  }
+
+  mainWindow.webContents.once('did-finish-load', () => {
+    if (EVAL_TARGET) {
+      runEval(mainWindow, EVAL_TARGET);
+      return;
+    }
+    if (AUDIT_TARGET) {
+      runAudit(mainWindow, AUDIT_TARGET);
+      return;
+    }
+    if (!SHOT_TARGET) return;
+    if (SHOT_TARGET === 'log' || /^log-\d+$/.test(SHOT_TARGET)) {
+      const win = createLogWindow();
+      traceConsole(win);
+      const zoomMatch = SHOT_TARGET.match(/^log-(\d+)$/);
+      win.webContents.once('did-finish-load', () => {
+        if (EVAL_FILE) {
+          captureLogProbe(win, EVAL_FILE.split('=')[1]);
+          return;
+        }
+        if (zoomMatch) {
+          captureLogShot(win, SHOT_TARGET, 'prep-log-zoom.js', Number(zoomMatch[1]));
+          return;
+        }
+        captureShot(win, SHOT_TARGET);
+      });
+      return;
+    }
+    if (SHOT_TARGET === 'log-sync') {
+      // 先开子窗口（亮色），再切主窗口主题，验证已打开的子窗口是否被广播同步
+      const win = createLogWindow();
+      traceConsole(win);
+      win.webContents.once('did-finish-load', async () => {
+        await sleep(900);
+        const before = await win.webContents.executeJavaScript(
+          `document.documentElement.dataset.theme + '|' + getComputedStyle(document.body).backgroundColor`,
+          true
+        );
+
+        await mainWindow.webContents.executeJavaScript(
+          `window.MC_TEST && window.MC_TEST('appearance-dark'); true;`,
+          true
+        );
+        await sleep(900);
+
+        const after = await win.webContents.executeJavaScript(
+          `document.documentElement.dataset.theme + '|' + getComputedStyle(document.body).backgroundColor`,
+          true
+        );
+
+        console.log(
+          'SYNC_RESULT ' +
+            JSON.stringify({ before, after, synced: after.startsWith('dark') }, null, 2)
+        );
+        await captureShot(win, 'log-sync');
+      });
+      return;
+    }
+    if (SHOT_TARGET === 'log-dark' || SHOT_TARGET === 'log-light') {
+      // 先让主窗口切到目标主题，再开子窗口，验证主题是否被继承
+      const theme = SHOT_TARGET === 'log-dark' ? 'dark' : 'light';
+      mainWindow.webContents
+        .executeJavaScript(
+          `window.MC_TEST && window.MC_TEST('${theme === 'dark' ? 'appearance-dark' : 'appearance-light'}'); true;`,
+          true
+        )
+        .then(() => {
+          const win = createLogWindow();
+          traceConsole(win);
+          win.webContents.once('did-finish-load', () => {
+            if (EVAL_FILE) {
+              captureLogProbe(win, EVAL_FILE.split('=')[1]);
+              return;
+            }
+            captureShot(win, SHOT_TARGET);
+          });
+        });
+      return;
+    }    captureShot(mainWindow, SHOT_TARGET, PREP_FILE ? PREP_FILE.split('=')[1] : null);
+  });
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      mainWindow = createMainWindow();
+      traceConsole(mainWindow);
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  app.quit();
+});
+
+/**
+ * 退出前先让内核收尾。
+ *
+ * 内核收到 stdin EOF 会停掉正在运行的测试；若直接 app.exit 或
+ * 立刻退出，游戏进程会变成孤儿，下次启动时看不出还有测试在跑，
+ * 单实例约束就形同虚设。
+ */
+let shuttingDown = false;
+
+app.on('before-quit', (event) => {
+  if (shuttingDown) return;
+
+  shuttingDown = true;
+  event.preventDefault();
+
+  core
+    .stop()
+    .catch(() => null)
+    .then(() => app.exit(0));
+});

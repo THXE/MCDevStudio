@@ -1,0 +1,630 @@
+/* ============================================================
+   Layout — 自绘标题栏、可收起侧边栏、页面骨架
+   ============================================================ */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* ---------- 标题栏 ---------- */
+.titlebar {
+  flex: 0 0 var(--titlebar-h);
+  height: var(--titlebar-h);
+  display: flex;
+  align-items: stretch;
+  background: var(--paper);
+  -webkit-app-region: drag;
+  position: relative;
+  z-index: 30;
+}
+
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 0 14px;
+  /* 与侧边栏保持同宽，拖拽时同步变化 */
+  flex: 0 0 var(--sidebar-w);
+  width: var(--sidebar-w);
+  min-width: 0;
+  transition: flex-basis 0.18s var(--ease), width 0.18s var(--ease);
+}
+
+.app.collapsed .titlebar-brand {
+  flex-basis: var(--sidebar-w-collapsed);
+  width: var(--sidebar-w-collapsed);
+  padding-left: 0;
+  justify-content: center;
+}
+
+.brand-mark {
+  width: 21px;
+  height: 21px;
+  flex: 0 0 21px;
+  border-radius: var(--r-1);
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  text-indent: -0.05em;
+}
+
+.brand-text {
+  font-size: var(--fs-sm);
+  font-weight: var(--w-lg);
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.app.collapsed .brand-text {
+  display: none;
+}
+
+.titlebar-center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 6px;
+}
+
+.app.collapsed .titlebar-center {
+  padding-left: 4px;
+}
+
+/* 侧边栏折叠按钮在标题栏上（与原生语义一致） */
+.titlebar .icon-btn {
+  -webkit-app-region: no-drag;
+}
+
+/* 折叠 → 展开：箭头由左翻转到右，绕图标中心旋转 180° */
+#collapseBtn svg {
+  transform: rotate(0deg);
+}
+
+.app.collapsed #collapseBtn svg {
+  transform: rotate(180deg);
+}
+
+.win-controls {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  -webkit-app-region: no-drag;
+  flex: 0 0 auto;
+}
+
+.win-btn {
+  width: 46px;
+  flex: 0 0 46px;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  transition: background 0.12s var(--ease), color 0.12s var(--ease);
+}
+
+.win-btn:active {
+  background: var(--active);
+}
+
+.win-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+
+.win-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.win-btn.close:hover {
+  background: #c0392b;
+  color: #fff;
+}
+
+/* ---------- 主体 ---------- */
+.shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+/* ---------- 侧边栏 ----------
+   布局契约：
+   · 展开态 —— 按钮横向铺满整个侧边栏宽度（左右不留内边距），高 --side-item-h
+   · 折叠态 —— 侧边栏宽 = 按钮宽 = 按钮高，形成正方形
+   · 任何宽度（含拖拽中）—— 按钮始终 width:100%，随容器即时变化
+   ------------------------------------------------------------ */
+.sidebar {
+  flex: 0 0 var(--sidebar-w);
+  width: var(--sidebar-w);
+  display: flex;
+  flex-direction: column;
+  /* 展开态左右不留白，按钮直接贴边 */
+  padding: 0 0 8px;
+  transition: flex-basis 0.18s var(--ease), width 0.18s var(--ease);
+  overflow: hidden;
+  /* 拖拽调整宽度时禁用过渡，避免跟手迟滞 */
+  will-change: flex-basis;
+}
+
+/* 拖拽中：关闭宽度过渡，按钮即时跟手 */
+.app.resizing .sidebar,
+.app.resizing .titlebar-brand {
+  transition: none;
+}
+
+.app.collapsed .sidebar {
+  /* 折叠宽度 = 按钮边长，由 JS 写入 --sidebar-w-collapsed 保持一致 */
+  flex-basis: var(--sidebar-w-collapsed);
+  width: var(--sidebar-w-collapsed);
+  padding: 0 0 8px;
+}
+
+/* 用户区 */
+.side-user {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 46px;
+  /* 左内边距让头像不贴边，但右侧仍满宽 */
+  padding: 0 10px 0 12px;
+  margin-bottom: 0;
+  border-radius: 0;
+  transition: background 0.12s var(--ease);
+  -webkit-app-region: no-drag;
+  flex: 0 0 auto;
+  width: 100%;
+  /* <button> 默认 text-align:center，会把两行文字各自居中导致看起来不等宽对齐 */
+  text-align: left;
+}
+
+.side-user:hover {
+  background: var(--hover);
+}
+
+.avatar {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  /* 玩家头像：正圆 */
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-xs);
+  font-weight: var(--w-lg);
+  color: var(--accent);
+  background: var(--accent-soft);
+  overflow: hidden;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.side-user-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.side-user-name {
+  font-size: var(--fs-sm);
+  font-weight: var(--w-md);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 状态圆点：挂在副标题行尾，作为状态指示，不参与文字左对齐 */
+.side-user-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.side-user-sub .dot {
+  flex: 0 0 auto;
+  order: 2;
+  margin-left: auto;
+}
+
+.side-user-sub #sideUserState {
+  order: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side-user-action {
+  flex: 0 0 auto;
+  color: var(--text-3);
+}
+
+/* 折叠态：整个用户区隐藏。
+   折叠后只剩图标导航，头像留着会占掉首屏第一个方块位、
+   且没有文字说明反而让人误以为是导航项。
+   登录入口仍在「设置 → 账号与安全」中可用。 */
+.app.collapsed .side-user {
+  display: none;
+}
+
+/* 折叠态导航从顶部开始，补一点上边距避免首个按钮贴住标题栏 */
+.app.collapsed .sidebar {
+  padding-top: 6px;
+}
+
+/* 导航 */
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  /* 不参与剩余空间分配：按钮紧贴用户区下方，
+     否则 flex:1 会把首项推开、留出空隙 */
+  flex: 0 0 auto;
+  min-height: 0;
+  width: 100%;
+}
+
+/* 核心：导航按钮铺满侧边栏宽度 */
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: var(--side-item-h);
+  min-height: var(--side-item-h);
+  padding: 0 12px;
+  border-radius: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  transition: background 0.12s var(--ease), color 0.12s var(--ease);
+  position: relative;
+  flex: 0 0 auto;
+  text-align: left;
+}
+
+.nav-item svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nav-item:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.nav-item.active {
+  background: var(--selected);
+  color: var(--text);
+  font-weight: var(--w-md);
+}
+
+/* 选中态左侧指示条 */
+.nav-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+}
+
+.nav-count {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 折叠态：按钮变正方形，边长 = 侧边栏宽度 */
+.app.collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+  height: var(--sidebar-w-collapsed);
+  min-height: var(--sidebar-w-collapsed);
+}
+
+.app.collapsed .nav-item span,
+.app.collapsed .nav-count {
+  display: none;
+}
+
+/* 折叠态的选中指示条改为顶部短横线，避免贴左边显得偏 */
+.app.collapsed .nav-item.active::before {
+  left: 50%;
+  top: auto;
+  bottom: 0;
+  width: 16px;
+  height: 2px;
+  transform: translateX(-50%);
+}
+
+.nav-foot {
+  margin-top: auto;
+  padding-top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  /* 与上方导航之间用一条 0.5px 线切分，不额外留白 */
+  border-top: 0.5px solid var(--line);
+}
+
+.app.collapsed .nav-foot .nav-item {
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+  height: var(--sidebar-w-collapsed);
+  min-height: var(--sidebar-w-collapsed);
+}
+
+.app.collapsed .nav-foot .nav-item span {
+  display: none;
+}
+
+/* ---------- 拖拽调整宽度手柄 ----------
+   热区 8px，视觉上是一条 0.5px 细线，悬停/拖拽时加深并加粗到 2px
+   ------------------------------------------------------------ */
+.sidebar-resizer {
+  position: absolute;
+  top: var(--titlebar-h);
+  bottom: 0;
+  /* 紧贴侧边栏右缘，向两侧各扩 4px 便于命中 */
+  left: calc(var(--sidebar-w) - 4px);
+  width: 8px;
+  z-index: 20;
+  cursor: col-resize;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  -webkit-app-region: no-drag;
+  transition: left 0.18s var(--ease), background 0.12s var(--ease);
+}
+
+/* 视觉细线 */
+.sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 0.5px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background 0.12s var(--ease), width 0.12s var(--ease);
+}
+
+.sidebar-resizer:hover::after,
+.app.resizing .sidebar-resizer::after {
+  width: 2px;
+  background: var(--accent);
+}
+
+.sidebar-resizer:focus-visible {
+  outline: none;
+}
+
+.sidebar-resizer:focus-visible::after {
+  width: 2px;
+  background: var(--accent);
+}
+
+.app.collapsed .sidebar-resizer {
+  /* 折叠态禁止拖拽，避免和折叠宽度打架 */
+  display: none;
+}
+
+.app.resizing {
+  cursor: col-resize;
+}
+
+.app.resizing .sidebar,
+.app.resizing .titlebar-brand,
+.app.resizing .sidebar-resizer {
+  transition: none;
+}
+
+/* 拖拽时禁止选中文本 */
+.app.resizing * {
+  user-select: none !important;
+}
+
+/* ---------- 主区域 ---------- */
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 0.5px solid var(--line);
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: var(--r-4) 0 0 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.page[hidden] {
+  display: none;
+}
+
+/* 页面头部 */
+.page-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 26px 14px;
+}
+
+.page-head-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.page-title {
+  font-size: var(--fs-lg);
+  font-weight: var(--w-lg);
+  letter-spacing: -0.018em;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.page-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+}
+
+/* 页面主体：独立滚动容器 */
+.page-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 26px 26px;
+  scrollbar-gutter: stable;
+}
+
+.page-body.flush {
+  padding: 0 0 26px;
+}
+
+/* 分段工具栏（筛选/排序） */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 26px 12px;
+  flex: 0 0 auto;
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  gap: 1px;
+  border-radius: var(--r-2);
+  background: rgba(32, 29, 25, 0.05);
+}
+
+[data-theme="dark"] .segmented {
+  background: rgba(245, 240, 232, 0.06);
+}
+
+.segmented button {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--r-1);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  transition: background 0.12s var(--ease), color 0.12s var(--ease);
+}
+
+.segmented button:hover {
+  color: var(--text);
+}
+
+.segmented button[aria-selected="true"] {
+  background: var(--raised);
+  color: var(--text);
+  font-weight: var(--w-md);
+  box-shadow: 0 0 0 0.5px var(--line);
+}
+
+/* 搜索框 */
+.search svg {
+  position: absolute;
+  left: 9px;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 210px;
+}
+
+.search input {
+  width: 100%;
+  height: 26px;
+  padding: 0 9px 0 27px;
+  border: 0.5px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--raised);
+  font-size: var(--fs-xs);
+  transition: border-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
+}
+
+.search input::placeholder {
+  color: var(--text-3);
+}
+
+.search input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.toolbar-spacer {
+  flex: 1;
+}

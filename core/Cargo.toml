@@ -1,0 +1,20 @@
+[package]
+name = "mcdev-core"
+version = "0.1.0"
+edition = "2021"
+description = "MCDevStudio business core (JSON-RPC over stdio)"
+
+[[bin]]
+name = "mcdev-core"
+path = "src/main.rs"
+
+[dependencies]
+# 只选纯 Rust 依赖，避免 cc-rs 触发 C 编译（本机无 MSVC）
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true

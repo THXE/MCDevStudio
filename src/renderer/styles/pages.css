@@ -1,0 +1,815 @@
+/* ============================================================
+   Pages — 首页、开发、游戏、设置、日志窗口
+   ============================================================ */
+
+/* ---------- 首页 ---------- */
+.hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 34px 26px 26px;
+}
+
+.hero-main {
+  min-width: 0;
+}
+
+.hero-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 9px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.hero-title {
+  font-size: var(--fs-lg);
+  font-weight: var(--w-lg);
+  letter-spacing: -0.024em;
+  line-height: 1.28;
+  text-wrap: balance;
+}
+
+.hero-desc {
+  margin-top: 7px;
+  max-width: 460px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.hero-quick {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 7px;
+  padding-bottom: 3px;
+}
+
+/* 状态条 */
+.stats {
+  display: flex;
+  margin: 0 26px;
+  padding: 2px 0;
+  border-top: 0.5px solid var(--line);
+  border-bottom: 0.5px solid var(--line);
+}
+
+.stat {
+  flex: 1;
+  min-width: 0;
+  padding: 13px 16px;
+  border-left: 0.5px solid var(--line-faint);
+}
+
+.stat:first-child {
+  border-left: 0;
+  padding-left: 0;
+}
+
+.stat-num {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: var(--fs-lg);
+  font-weight: var(--w-lg);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-unit {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.stat-label {
+  margin-top: 1px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+/* 区块 */
+.block {
+  padding: 0 26px;
+}
+
+.block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 24px 0 9px;
+}
+
+.block-title {
+  font-size: var(--fs-xs);
+  font-weight: var(--w-md);
+  color: var(--text-3);
+  letter-spacing: 0.01em;
+}
+
+.block-link {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  transition: color 0.12s var(--ease);
+}
+
+.block-link:hover {
+  color: var(--text);
+}
+
+/* 最近条目 */
+.recents {
+  display: flex;
+  flex-direction: column;
+}
+
+.recent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 8px;
+  margin: 0 -8px;
+  border-radius: var(--r-2);
+  transition: background 0.12s var(--ease);
+  text-align: left;
+  width: calc(100% + 16px);
+}
+
+.recent:hover {
+  background: var(--hover);
+}
+
+.recent-glyph {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-1);
+  background: var(--hover);
+  color: var(--text-3);
+}
+
+.recent-glyph svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.recent-name {
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-kind {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.recent-time {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.recent-go {
+  margin-left: 2px;
+  opacity: 0;
+  color: var(--text-3);
+  transition: opacity 0.12s var(--ease);
+}
+
+.recent:hover .recent-go {
+  opacity: 1;
+}
+
+.recent-go svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 首页双栏 */
+.split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 28px;
+  padding: 0 26px;
+}
+
+@media (max-width: 940px) {
+  .split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 环境提示卡 */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 26px;
+  padding: 11px 13px;
+  border: 0.5px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--panel);
+}
+
+.notice-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  display: grid;
+  place-items: center;
+  color: var(--warn);
+  margin-top: 1px;
+}
+
+.notice-icon svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.notice-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.notice-title {
+  display: block;
+  font-size: var(--fs-sm);
+  font-weight: var(--w-md);
+}
+
+.notice-desc {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+/* ---------- 游戏页 ---------- */
+.game-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 0 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.game-group-head:first-child {
+  padding-top: 4px;
+}
+
+.progress-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.progress-track {
+  flex: 1;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: rgba(32, 29, 25, 0.1);
+  overflow: hidden;
+}
+
+[data-theme="dark"] .progress-track {
+  background: rgba(245, 240, 232, 0.12);
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  transition: width 0.3s var(--ease);
+}
+
+.progress-pct {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+  text-align: right;
+}
+
+/* ---------- 设置页 ----------
+   水平基线由 .page-head / .page-body 统一提供 26px，
+   本层不再重复加内边距，否则标题与左侧导航会错开 26px
+   ------------------------------------------------------------ */
+.settings-layout {
+  display: flex;
+  gap: 26px;
+  padding: 0 0 26px;
+  align-items: flex-start;
+}
+
+.settings-nav {
+  /* 与右侧面板左边缘对齐；按钮自身有 9px 内边距，
+     通过负外边距把按钮文字推回与标题同一条竖线 */
+  flex: 0 0 148px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  position: sticky;
+  top: 0;
+  margin-left: -9px;
+}
+
+.settings-nav button {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--r-1);
+  text-align: left;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  transition: background 0.12s var(--ease), color 0.12s var(--ease);
+}
+
+.settings-nav button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.settings-nav button.active {
+  background: var(--selected);
+  color: var(--text);
+  font-weight: var(--w-md);
+}
+
+.settings-panes {
+  flex: 1;
+  min-width: 0;
+  max-width: 560px;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.pane[hidden] {
+  display: none;
+}
+
+.pane-title {
+  font-size: var(--fs-md);
+  font-weight: var(--w-lg);
+  letter-spacing: -0.01em;
+  margin-bottom: 3px;
+}
+
+.pane-desc {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  margin-bottom: 16px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+  border-top: 0.5px solid var(--line-faint);
+}
+
+.setting-row:first-of-type {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.setting-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.setting-label {
+  font-size: var(--fs-sm);
+  font-weight: var(--w-md);
+}
+
+.setting-desc {
+  margin-top: 1px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.setting-control {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.setting-control .select {
+  width: 172px;
+}
+
+.setting-control .path-picker {
+  width: 260px;
+}
+
+/* 热重载键位捕获 */
+.keycap-input {
+  width: 108px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 0.5px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--raised);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text);
+  transition: border-color 0.12s var(--ease), box-shadow 0.12s var(--ease),
+    color 0.12s var(--ease);
+}
+
+.keycap-input:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+.keycap-input.capturing {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+  background: var(--accent-soft);
+}
+
+/* 账号面板 */
+.account-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+  border: 0.5px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--panel);
+  margin-bottom: 14px;
+}
+
+.account-avatar {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  /* 玩家头像：正圆，与侧边栏头像保持一致 */
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-sm);
+  font-weight: var(--w-lg);
+  color: var(--accent);
+  background: var(--accent-soft);
+  overflow: hidden;
+}
+
+.account-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.account-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-name {
+  font-size: var(--fs-sm);
+  font-weight: var(--w-md);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.account-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 关于 */
+.about-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.about-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 9px 0;
+  border-top: 0.5px solid var(--line-faint);
+  font-size: var(--fs-sm);
+}
+
+.about-row:first-child {
+  border-top: 0;
+}
+
+.about-key {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  flex: 0 0 auto;
+}
+
+.about-val {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  word-break: break-all;
+}
+
+/* 许可 */
+.license-note {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--r-2);
+  background: var(--panel);
+  border: 0.5px solid var(--line-faint);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  line-height: 1.6;
+}
+
+/* ---------- 日志窗口 ---------- */
+.log-app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--panel);
+  overflow: hidden;
+  border: 0.5px solid var(--line);
+  border-radius: 0;
+}
+
+.log-head {
+  flex: 0 0 var(--titlebar-h);
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  padding: 0;
+  background: var(--paper);
+  -webkit-app-region: drag;
+}
+
+.log-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 14px;
+  font-size: var(--fs-sm);
+  font-weight: var(--w-lg);
+  letter-spacing: -0.012em;
+  min-width: 0;
+}
+
+.log-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  -webkit-app-region: no-drag;
+}
+
+.log-head-spacer {
+  flex: 1;
+}
+
+.log-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-bottom: 0.5px solid var(--line);
+  background: var(--panel);
+}
+
+.log-toolbar .search {
+  flex: 1 1 auto;
+  max-width: 300px;
+}
+
+.log-toolbar .segmented {
+  margin-left: auto;
+}
+
+.log-search-count {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  min-width: 52px;
+}
+
+.console-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: var(--raised);
+}
+
+[data-theme="dark"] .console-wrap {
+  background: #1c1a18;
+}
+
+.console {
+  height: 100%;
+  overflow: auto;
+  padding: 9px 14px 40px;
+  font-family: var(--font-mono);
+  /* 字号由 Ctrl + / - 调节，走 CSS 变量，行高按比例跟随 */
+  font-size: var(--log-font-size, 12px);
+  line-height: 1.62;
+  font-variant-ligatures: none;
+  /* 终端与日志强制 LTR */
+  direction: ltr;
+  unicode-bidi: plaintext;
+  user-select: text;
+  cursor: text;
+  /* 缩放时不做过渡，避免逐行重排导致的卡顿感 */
+}
+
+.log-line {
+  display: flex;
+  gap: 9px;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.log-line:hover {
+  background: var(--hover);
+}
+
+.log-line.mark {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.log-time {
+  /* 时间戳宽度跟随字号缩放，放大时不会挤压正文 */
+  flex: 0 0 calc(var(--log-font-size, 12px) * 5);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.log-src {
+  flex: 0 0 calc(var(--log-font-size, 12px) * 3.8);
+  color: var(--text-3);
+  text-transform: uppercase;
+  user-select: none;
+  font-size: inherit;
+}
+
+.log-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.log-line.error .log-text {
+  color: var(--danger);
+}
+
+.log-line.warn .log-text {
+  color: var(--warn);
+}
+
+.log-line.mod .log-src {
+  color: var(--accent);
+}
+
+.log-line.mod .log-text {
+  color: var(--text);
+}
+
+.log-line.system .log-text {
+  color: var(--text-3);
+}
+
+.log-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+}
+
+.log-empty svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.55;
+}
+
+.log-empty-hint {
+  font-size: var(--fs-xs);
+  opacity: 0.7;
+}
+
+/* 回到底部悬浮按钮 */
+.jump-bottom {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  border: 0.5px solid var(--line-strong);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-xs);
+  color: var(--text);
+  transition: opacity 0.14s var(--ease), transform 0.14s var(--ease);
+}
+
+.jump-bottom[hidden] {
+  display: none;
+}
+
+.jump-bottom svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.log-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-top: 0.5px solid var(--line);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.log-foot-spacer {
+  flex: 1;
+}
+
+/* ---------- 死亡/占位 ---------- */
+.placeholder-note {
+  padding: 18px;
+  border: 0.5px dashed var(--line-strong);
+  border-radius: var(--r-3);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  text-align: center;
+}

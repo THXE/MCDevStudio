@@ -1,0 +1,131 @@
+/* ============================================================
+   MCDevStudio — Design Tokens
+   暖中性纸面 + 单一强调色（松绿）；无渐变、无面板阴影
+   ============================================================ */
+
+:root {
+  color-scheme: light;
+
+  /* —— 表面层级 —— */
+  --paper: #f2f0ec;
+  --panel: #fbfaf7;
+  --raised: #ffffff;
+
+  /* —— 描边 —— */
+  --line: rgba(32, 29, 25, 0.085);
+  --line-strong: rgba(32, 29, 25, 0.155);
+  --line-faint: rgba(32, 29, 25, 0.05);
+
+  /* —— 文字阶 —— */
+  --text: #201d19;
+  --text-2: #6b645a;
+  --text-3: #9a9288;
+
+  /* —— 单一强调色 —— */
+  --accent: #2f6b52;
+  --accent-hover: #275b45;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(47, 107, 82, 0.1);
+  --accent-ring: rgba(47, 107, 82, 0.18);
+
+  /* —— 语义状态（仅用于小圆点与危险文案） —— */
+  --ok: #3a7a52;
+  --warn: #9a7021;
+  --danger: #a53f2b;
+  --danger-soft: rgba(165, 63, 43, 0.09);
+
+  /* —— 交互底 —— */
+  --hover: rgba(32, 29, 25, 0.045);
+  --active: rgba(32, 29, 25, 0.075);
+  --selected: rgba(32, 29, 25, 0.06);
+
+  /* —— 字号阶梯（严格 4 种，最小 12px） —— */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-lg: 20px;
+
+  /* —— 字重（暗色模式整体下调一档） —— */
+  --w-md: 500;
+  --w-lg: 600;
+
+  /* —— 圆角（同心圆基准） —— */
+  --r-1: 5px;
+  --r-2: 7px;
+  --r-3: 9px;
+  --r-4: 12px;
+  --r-pill: 999px;
+
+  /* —— 阴影：仅浮层。外扩量刻意收敛，避免被祖先裁切 —— */
+  --shadow-pop: 0 10px 24px -12px rgba(32, 29, 25, 0.28), 0 1px 4px rgba(32, 29, 25, 0.05),
+    0 0 0 0.5px rgba(32, 29, 25, 0.1);
+  --shadow-modal: 0 12px 28px -14px rgba(32, 29, 25, 0.32), 0 2px 6px rgba(32, 29, 25, 0.05),
+    0 0 0 0.5px rgba(32, 29, 25, 0.12);
+
+  /* —— 动效 —— */
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* —— 尺寸 —— */
+  --titlebar-h: 40px;
+  /* 侧边栏宽度由 app.js 在根节点写入，这里只提供初值 */
+  --sidebar-w: 216px;
+  /* 折叠宽度同时是按钮边长：44px，正方形 */
+  --sidebar-w-collapsed: 44px;
+  --sidebar-min-w: 168px;
+  --sidebar-max-w: 360px;
+
+  /* —— 侧边栏按钮 —— */
+  --side-item-h: 44px;
+  --side-gutter: 8px;
+
+  /* —— 日志控制台字号（Ctrl +/- 调节，最小 12px 守住可读性门禁） —— */
+  --log-font-size: 12px;
+
+  /* —— 字体 —— */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI",
+    "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "Courier New",
+    monospace;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --paper: #1a1917;
+  --panel: #201e1b;
+  --raised: #26231f;
+
+  --line: rgba(245, 240, 232, 0.1);
+  --line-strong: rgba(245, 240, 232, 0.18);
+  --line-faint: rgba(245, 240, 232, 0.055);
+
+  --text: #f0ece4;
+  --text-2: #b3aaa0;
+  /* 暗底上需要比亮色更高的灰阶，否则 12px 小字对比度不足 */
+  --text-3: #8f877b;
+
+  --accent: #58967a;
+  --accent-hover: #67a688;
+  --accent-ink: #10221a;
+  --accent-soft: rgba(88, 150, 122, 0.14);
+  --accent-ring: rgba(88, 150, 122, 0.24);
+
+  --ok: #5c9d78;
+  --warn: #c39a55;
+  --danger: #d3785f;
+  --danger-soft: rgba(211, 120, 95, 0.12);
+
+  --hover: rgba(245, 240, 232, 0.055);
+  --active: rgba(245, 240, 232, 0.09);
+  --selected: rgba(245, 240, 232, 0.07);
+
+  /* 视网膜光晕补偿：字重下调一档 */
+  --w-md: 400;
+  --w-lg: 500;
+
+  --shadow-pop: 0 10px 24px -12px rgba(0, 0, 0, 0.6), 0 1px 4px rgba(0, 0, 0, 0.3),
+    0 0 0 0.5px rgba(245, 240, 232, 0.14);
+  --shadow-modal: 0 12px 28px -14px rgba(0, 0, 0, 0.66), 0 2px 6px rgba(0, 0, 0, 0.32),
+    0 0 0 0.5px rgba(245, 240, 232, 0.16);
+}

@@ -1,0 +1,440 @@
+//! 方法路由：把 JSON-RPC 方法名映射到具体业务。
+
+use crate::config;
+use crate::error::{AppError, AppResult};
+use crate::game;
+use crate::launch::LaunchRequest;
+use crate::project;
+use crate::rpc::Request;
+use crate::session;
+use crate::world;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+pub fn route(req: Request) -> AppResult<Value> {
+    match req.method.as_str() {
+        // ── 系统 ──
+        "core.status" => Ok(json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "dataRoot": config::data_root().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+            "gameDataRoot": config::game_data_root().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+        })),
+        "core.config.get" => {
+            let cfg = config::load_config()?;
+            Ok(serde_json::to_value(cfg)?)
+        }
+        "core.config.set" => {
+            let mut cfg = config::load_config()?;
+            if let Some(patch) = req.get("config") {
+                if let Some(v) = patch.get("gameInstallRoot").and_then(Value::as_str) {
+                    cfg.game_install_root = v.to_string();
+                }
+                if let Some(v) = patch.get("defaultGameId") {
+                    cfg.default_game_id = v.as_str().map(str::to_string);
+                }
+                if let Some(v) = patch.get("autoCheckGames").and_then(Value::as_bool) {
+                    cfg.auto_check_games = v;
+                }
+                if let Some(v) = patch.get("hotReloadKey").and_then(Value::as_u64) {
+                    cfg.hot_reload_key = v as u16;
+                }
+                if let Some(v) = patch.get("theme").and_then(Value::as_str) {
+                    cfg.theme = v.to_string();
+                }
+                if let Some(v) = patch.get("projectRoot").and_then(Value::as_str) {
+                    cfg.project_root = v.to_string();
+                }
+                if let Some(v) = patch.get("keepLogin").and_then(Value::as_bool) {
+                    cfg.keep_login = v;
+                }
+                if let Some(v) = patch.get("reloadNotify").and_then(Value::as_bool) {
+                    cfg.reload_notify = v;
+                }
+                if let Some(v) = patch.get("logFilter").and_then(Value::as_bool) {
+                    cfg.log_filter = v;
+                }
+                if let Some(v) = patch.get("reduceMotion").and_then(Value::as_bool) {
+                    cfg.reduce_motion = v;
+                }
+            }
+            config::save_config(&cfg)?;
+            Ok(serde_json::to_value(cfg)?)
+        }
+
+        // ── 游戏 ──
+        "game.list" => {
+            let mut registry = game::load_registry()?;
+            let cfg = config::load_config()?;
+            game::refresh_all(&mut registry)?;
+            for item in registry.games.iter_mut() {
+                item.default = cfg.default_game_id.as_deref() == Some(item.id.as_str());
+            }
+            Ok(serde_json::to_value(registry.games)?)
+        }
+        "game.scanRoot" => {
+            let root = req
+                .opt_str("root")
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| config::load_config().map(|c| c.game_install_root).unwrap_or_default());
+
+            if root.is_empty() {
+                return Err(AppError::invalid("尚未配置游戏安装目录"));
+            }
+            let found = game::scan_root(&PathBuf::from(&root))?;
+            Ok(serde_json::to_value(found)?)
+        }
+        "game.import" => {
+            let path = req.str_param("path")?;
+            let dir = PathBuf::from(&path);
+            let inspected = game::inspect_dir(&dir)?;
+
+            let mut registry = game::load_registry()?;
+            if let Some(existing) = registry
+                .games
+                .iter_mut()
+                .find(|g| g.path.eq_ignore_ascii_case(&inspected.path))
+            {
+                *existing = inspected.clone();
+            } else {
+                if registry.games.is_empty() {
+                    let mut cfg = config::load_config()?;
+                    cfg.default_game_id = Some(inspected.id.clone());
+                    config::save_config(&cfg)?;
+                }
+                registry.games.push(inspected.clone());
+            }
+            game::save_registry(&registry)?;
+            Ok(serde_json::to_value(inspected)?)
+        }
+        "game.remove" => {
+            let id = req.str_param("id")?;
+            let mut registry = game::load_registry()?;
+            let before = registry.games.len();
+            registry.games.retain(|g| g.id != id);
+            if registry.games.len() == before {
+                return Err(AppError::not_found("该游戏版本未在列表中"));
+            }
+            game::save_registry(&registry)?;
+
+            // 默认版本被移除时顺延到第一个可用项
+            let mut cfg = config::load_config()?;
+            if cfg.default_game_id.as_deref() == Some(id.as_str()) {
+                cfg.default_game_id = registry.games.first().map(|g| g.id.clone());
+                config::save_config(&cfg)?;
+            }
+            Ok(json!({ "removed": id }))
+        }
+        "game.setDefault" => {
+            let id = req.str_param("id")?;
+            let registry = game::load_registry()?;
+            if !registry.games.iter().any(|g| g.id == id) {
+                return Err(AppError::not_found("该游戏版本未在列表中"));
+            }
+            let mut cfg = config::load_config()?;
+            cfg.default_game_id = Some(id);
+            config::save_config(&cfg)?;
+            Ok(json!({ "defaultGameId": cfg.default_game_id }))
+        }
+        "game.refresh" => {
+            let mut registry = game::load_registry()?;
+            game::refresh_all(&mut registry)?;
+            game::save_registry(&registry)?;
+            Ok(serde_json::to_value(registry.games)?)
+        }
+
+        // ── 项目 ──
+        "project.list" => {
+            let registry = project::load_registry()?;
+            Ok(serde_json::to_value(registry.projects)?)
+        }
+        "project.create" => {
+            let display_name = req.str_param("displayName")?;
+            let folder_name = req.str_param("folderName")?;
+            let namespace = req.str_param("namespace")?;
+            // PRD 5.2：类型（模组/地图）与模板（空白/物品扩展/方块包）
+            let kind = req
+                .opt_str("type")
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "mod".to_string());
+            if kind != "mod" && kind != "map" {
+                return Err(AppError::invalid("项目类型只能是 mod 或 map"));
+            }
+            let template = project::ProjectTemplate::parse(
+                &req.opt_str("template").unwrap_or_default(),
+            );
+            let root = req
+                .opt_str("root")
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    let cfg = config::load_config().ok()?;
+                    Some(cfg.project_root).filter(|s| !s.is_empty())
+                })
+                .ok_or_else(|| AppError::invalid("请先选择项目存放位置"))?;
+
+            let target = project::scaffold_project(
+                &PathBuf::from(&root),
+                &folder_name,
+                &display_name,
+                &namespace,
+                template,
+            )?;
+
+            let mut record = project::inspect_project_dir(&target, &namespace)?;
+            record.display_name = display_name;
+            record.kind = kind;
+            record.template = template.as_str().to_string();
+
+            let mut registry = project::load_registry()?;
+            registry.projects.push(record.clone());
+            project::save_registry(&registry)?;
+
+            Ok(serde_json::to_value(record)?)
+        }
+        "project.import" => {
+            let path = req.str_param("path")?;
+            let namespace = req.opt_str("namespace").unwrap_or_default();
+            let dir = PathBuf::from(&path);
+
+            let mut record = project::inspect_project_dir(&dir, &namespace)?;
+
+            let mut registry = project::load_registry()?;
+            if registry
+                .projects
+                .iter()
+                .any(|p| p.path.eq_ignore_ascii_case(&record.path))
+            {
+                return Err(AppError::conflict("该项目已在列表中"));
+            }
+            registry.projects.push(record.clone());
+            project::save_registry(&registry)?;
+            record.packs = project::discover_packs(&dir);
+            Ok(serde_json::to_value(record)?)
+        }
+        "project.remove" => {
+            let id = req.str_param("id")?;
+            let mut registry = project::load_registry()?;
+            let before = registry.projects.len();
+            registry.projects.retain(|p| p.id != id);
+            if registry.projects.len() == before {
+                return Err(AppError::not_found("项目不存在"));
+            }
+            project::save_registry(&registry)?;
+            Ok(json!({ "removed": id }))
+        }
+        "project.pin" => {
+            let id = req.str_param("id")?;
+            let pinned = req
+                .get("pinned")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| AppError::invalid("缺少 pinned 参数"))?;
+
+            let mut registry = project::load_registry()?;
+            let item = registry
+                .projects
+                .iter_mut()
+                .find(|p| p.id == id)
+                .ok_or_else(|| AppError::not_found("项目不存在"))?;
+            item.pinned = pinned;
+            item.updated_at = game::now_iso8601();
+            project::save_registry(&registry)?;
+            Ok(json!({ "id": id, "pinned": pinned }))
+        }
+        "project.update" => {
+            let id = req.str_param("id")?;
+            let mut registry = project::load_registry()?;
+
+            // 先在独立作用域内完成修改，避免与 save_registry 的可变借用冲突
+            let snapshot = {
+                let item = registry
+                    .projects
+                    .iter_mut()
+                    .find(|p| p.id == id)
+                    .ok_or_else(|| AppError::not_found("项目不存在"))?;
+
+                if let Some(v) = req.opt_str("gameId") {
+                    item.game_id = if v.is_empty() { None } else { Some(v) };
+                }
+                if let Some(v) = req.opt_str("lastWorldId") {
+                    item.last_world_id = if v.is_empty() { None } else { Some(v) };
+                }
+                if let Some(v) = req.opt_str("namespace") {
+                    if !v.is_empty() {
+                        project::validate_namespace(&v)?;
+                        item.namespace = v;
+                    }
+                }
+                if let Some(v) = req.opt_str("displayName") {
+                    if !v.is_empty() {
+                        item.display_name = v;
+                    }
+                }
+                item.updated_at = game::now_iso8601();
+                item.clone()
+            };
+
+            project::save_registry(&registry)?;
+            Ok(serde_json::to_value(snapshot)?)
+        }
+
+        // ── 世界 ──
+        "world.list" => {
+            let registry = world::load_registry()?;
+            let list = world::scan_worlds(&registry)?;
+            Ok(serde_json::to_value(list)?)
+        }
+        "world.bind" => {
+            let level_id = req.str_param("levelId")?;
+            world::validate_level_id(&level_id)?;
+            let project_id = req.opt_str("projectId");
+            let display_name = req.opt_str("displayName");
+
+            let mut registry = world::load_registry()?;
+            if let Some(existing) = registry
+                .worlds
+                .iter_mut()
+                .find(|w| w.level_id == level_id)
+            {
+                if project_id.is_some() {
+                    existing.project_id = project_id;
+                }
+                if let Some(name) = display_name {
+                    existing.display_name = name;
+                }
+            } else {
+                registry.worlds.push(world::World {
+                    level_id: level_id.clone(),
+                    project_id,
+                    display_name: display_name.unwrap_or_else(|| level_id.clone()),
+                    last_played_at: Some(game::now_iso8601()),
+                    size_mb: 0.0,
+                    game_id: None,
+                });
+            }
+            world::save_registry(&registry)?;
+            Ok(json!({ "levelId": level_id }))
+        }
+        "world.unbind" => {
+            let level_id = req.str_param("levelId")?;
+            let mut registry = world::load_registry()?;
+            registry.worlds.retain(|w| w.level_id != level_id);
+            world::save_registry(&registry)?;
+            Ok(json!({ "removed": level_id }))
+        }
+        "world.newLevelId" => Ok(json!({ "levelId": world::new_level_id() })),
+
+        // ── 测试 ──
+        "test.start" => {
+            let project_id = req.str_param("projectId")?;
+            let game_id = req.str_param("gameId")?;
+            let level_id = req.str_param("levelId")?;
+
+            world::validate_level_id(&level_id)?;
+
+            let world_options: crate::launch::WorldOptions = req
+                .get("world")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| AppError::invalid(format!("世界参数格式错误：{}", e)))?
+                .unwrap_or_default();
+
+            let launch_req = LaunchRequest {
+                project_id: project_id.clone(),
+                game_id: game_id.clone(),
+                level_id: level_id.clone(),
+                player_name: req.opt_str("playerName").unwrap_or_default(),
+                skin: req.opt_str("skin").unwrap_or_else(|| "steve".to_string()),
+                // 皮肤路径由 session 依据游戏目录算出，这里留空
+                skin_path: String::new(),
+                render_engine: req
+                    .get("renderEngine")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as u8,
+                fresh_world: req
+                    .get("freshWorld")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                world: world_options,
+                // PRD 6.2「加载模组」：当前项目之外要一起加载的项目 id
+                mod_project_ids: req
+                    .get("modProjectIds")
+                    .and_then(Value::as_array)
+                    .map(|list| {
+                        list.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            };
+
+            // 登录 token 与 user_id 先读配置；未登录时用占位值保证可启动本地测试
+            let cfg = config::load_config()?;
+            let (token, user_id) = crate::auth::session_credentials(&cfg);
+
+            // 两个服务各占一个端口；session 内部会真正 bind 并返回实际端口
+            let log_port = session::pick_free_port();
+            let launcher_port = session::pick_free_port_from(log_port + 1);
+
+            let outcome = session::start(launch_req, &token, user_id, log_port, launcher_port)?;
+
+            // 把新世界登记到注册表
+            if let Ok(mut reg) = world::load_registry() {
+                if !reg.worlds.iter().any(|w| w.level_id == level_id) {
+                    reg.worlds.push(world::World {
+                        level_id: level_id.clone(),
+                        project_id: Some(project_id),
+                        display_name: level_id.clone(),
+                        last_played_at: Some(game::now_iso8601()),
+                        size_mb: 0.0,
+                        game_id: Some(game_id),
+                    });
+                    let _ = world::save_registry(&reg);
+                }
+            }
+
+            Ok(json!({
+                "pid": outcome.pid,
+                "levelId": outcome.level_id,
+                "configPath": outcome.config_path,
+                "worldDir": outcome.world_dir,
+                "logPort": outcome.log_port,
+                // 注入失败原因：前端据此提示「模组没加载」，不再静默
+                "packFailures": outcome.pack_failures,
+                "injectedPacks": outcome.injected_packs,
+            }))
+        }
+        "test.stop" => {
+            session::stop()?;
+            Ok(json!({ "stopped": true }))
+        }
+        "test.status" => Ok(session::status()),
+
+        // ── 日志 ──
+        "log.history" => {
+            let lines = crate::logbuf::history();
+            Ok(json!({
+                "lines": lines,
+                "latestSeq": crate::logbuf::latest_seq(),
+                "count": lines.len(),
+            }))
+        }
+        "log.since" => {
+            let seq = req.get("seq").and_then(Value::as_u64).unwrap_or(0);
+            let lines = crate::logbuf::since(seq);
+            Ok(json!({
+                "lines": lines,
+                "latestSeq": crate::logbuf::latest_seq(),
+            }))
+        }
+        "log.clear" => {
+            crate::logbuf::clear();
+            Ok(json!({ "cleared": true }))
+        }
+        "log.count" => Ok(json!({ "count": crate::logbuf::count() })),
+
+        _ => Err(AppError::new(
+            crate::error::ErrorKind::Unsupported,
+            format!("未实现的方法：{}", req.method),
+        )),
+    }
+}

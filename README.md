@@ -1,0 +1,325 @@
+# MCDevStudio
+
+《我的世界》网易版的**开发者测试工具**。轻量、可控、可预期——用 Electron + Rust 重做官方 MCStudio 最常用的那部分。
+
+---
+
+## 目录
+
+- [它解决什么问题](#它解决什么问题)
+- [技术栈](#技术栈)
+- [开发依赖](#开发依赖)
+- [快速开始](#快速开始)
+- [项目结构](#项目结构)
+- [功能清单](#功能清单)
+- [软件生命周期](#软件生命周期)
+- [前端规范](#前端规范)
+- [核心功能实现](#核心功能实现)
+- [文档索引](#文档索引)
+
+---
+
+## 它解决什么问题
+
+官方 MCStudio 体积大、启动慢、行为不可预期。而对大多数模组开发者来说，日常真正需要的只有几件事：
+
+1. 管好几个自己的项目
+2. 挑一个游戏版本
+3. 把改动跑进测试世界
+4. 看日志
+
+MCDevStudio 只做这四件事，并且把每个动作都做成**可预期**的：界面上的每个状态都来自真实文件系统，不做假装。
+
+---
+
+## 技术栈
+
+| 层 | 技术 | 版本 |
+| --- | --- | --- |
+| 界面框架 | Electron | ^45.4.1 |
+| 前端 | 原生 HTML + CSS + ES Module | 无框架、无构建 |
+| 业务内核 | Rust | 1.97.1（`x86_64-pc-windows-gnu`） |
+| 进程通信 | stdio + JSON-RPC 2.0 | — |
+| 数据格式 | JSON（原子写） / NBT（level.dat） | — |
+
+### 关键选型
+
+**为什么 Rust 编译成独立进程（sidecar），而不是 N-API 原生模块**
+
+| 理由 | 说明 |
+| --- | --- |
+| 故障隔离 | Rust 崩溃不会拖垮界面，界面可降级运行 |
+| 不阻塞 | 调用全程异步，UI 线程不受影响 |
+| 打包简单 | 附带一个 exe 即可 |
+| 便于测试 | `echo '{"method":"..."}' \| mcdev-core.exe` 就能验证 |
+
+**为什么前端不用框架**
+
+界面只有 4 个页面、6 个弹窗。引入 React/Vue 需要构建链、需要处理依赖，收益不足以抵消成本。原生 ES Module 直接加载，改完重启即生效。
+
+**为什么只依赖 `serde` / `serde_json`**
+
+本机没有 MSVC，任何触发 `cc-rs` 的 crate 都会编译失败。因此 MD5、BASE64、UUID、ISO8601、NBT 读写全部自己实现，零 C 依赖。
+
+---
+
+## 开发依赖
+
+### 必需
+
+| 依赖 | 用途 | 验证命令 |
+| --- | --- | --- |
+| Node.js ≥ 18 | 运行 Electron | `node -v` |
+| Rust ≥ 1.70 | 编译业务内核 | `rustc --version` |
+| Windows 10/11 | 目标平台 | — |
+| 网易版《我的世界》 | 被测游戏 | — |
+
+### 可选
+
+| 依赖 | 用途 |
+| --- | --- |
+| Git | 版本管理 |
+| VSCode | 编辑 Rust / JS |
+
+### 安装依赖
+
+```powershell
+npm install
+```
+
+只需要 Electron 一个包。
+
+### 编译内核
+
+```powershell
+$env:TMP = "$PWD\build\_tmp"
+$env:TEMP = $env:TMP
+New-Item -ItemType Directory $env:TMP -Force | Out-Null
+
+cargo build --release --manifest-path core\Cargo.toml
+```
+
+> **必须设置 `TMP`**。裸 GNU 工具链下，任何 C 编译依赖写系统临时目录会被拒绝（`Access Denied`）。项目已刻意约束为零 C 依赖，但这个设置仍建议保留以防万一。
+
+产物：`core/target/release/mcdev-core.exe`（约 614 KB）
+
+### 运行测试
+
+```powershell
+cargo test --release --manifest-path core\Cargo.toml
+```
+
+当前 9 项全部通过。
+
+---
+
+## 快速开始
+
+```powershell
+# 1. 装依赖
+npm install
+
+# 2. 编译内核
+$env:TMP = "$PWD\build\_tmp"; $env:TEMP = $env:TMP
+New-Item -ItemType Directory $env:TMP -Force | Out-Null
+cargo build --release --manifest-path core\Cargo.toml
+
+# 3. 启动
+node node_modules\electron\cli.js .
+```
+
+> 若 PowerShell 拦 `npx.ps1`，用上面的 `node node_modules\electron\cli.js` 直接调用。
+
+### 首次使用流程
+
+```
+① 游戏页 → 导入游戏（选择游戏安装根目录）
+② 开发页 → 新建项目 / 导入已有项目
+③ 项目卡片 → 开发测试
+④ 选测试版本 + 选世界（或新建世界）
+⑤ 开始测试
+```
+
+游戏会带着你选的模组进入测试世界。日志窗口自动弹出。
+
+---
+
+## 项目结构
+
+```
+MCDevStudio/
+├── main.js                 Electron 主进程入口
+├── preload.js              contextBridge 暴露
+├── package.json
+│
+├── core/                   Rust 业务内核
+│   ├── Cargo.toml
+│   └── src/
+│       ├── main.rs         stdio 主循环
+│       ├── rpc.rs          JSON-RPC 2.0
+│       ├── error.rs        错误码
+│       ├── route.rs        方法路由
+│       ├── config.rs       路径与配置
+│       ├── game.rs         游戏版本扫描
+│       ├── project.rs      项目脚手架
+│       ├── world.rs        存档扫描
+│       ├── launch.rs       启动测试
+│       ├── leveldata.rs    NBT 读写
+│       ├── session.rs      运行态与会话
+│       ├── logserver.rs    模组日志 TCP
+│       ├── launcher_server.rs  启动器 RPC
+│       ├── logbuf.rs       日志缓冲
+│       └── auth.rs         会话凭据
+│
+├── src/
+│   ├── main/core-client.js     sidecar 管理
+│   └── renderer/               前端
+│       ├── index.html
+│       ├── app.js              页面与交互
+│       ├── api.js              内核调用封装
+│       ├── ui.js               DOM 工具
+│       ├── styles/             设计令牌与样式
+│       └── log/                日志子窗口
+│
+├── docs/                   文档
+├── tools/                  开发期自动化脚本
+└── build/                  构建产物（不入库）
+```
+
+完整说明见 **[项目结构](docs/STRUCTURE.md)**。
+
+---
+
+## 功能清单
+
+### 已完成
+
+| 模块 | 内容 |
+| --- | --- |
+| 界面框架 | 无边框窗口、可收起侧边栏、拖拽调宽、深浅主题、日志子窗口 |
+| 开发页 | 项目卡片、筛选搜索、新建/导入/配置/置顶/移除 |
+| 游戏页 | 版本扫描、状态判定、导入、设默认、移除、重新检查 |
+| 开发测试 | 世界选择、新建世界、模组加载、启动游戏、单测试运行态互斥、停止 |
+| 日志 | 进程管道日志、噪音过滤、搜索跳转、字体缩放 |
+| 设置 | 账号、游戏、开发测试、外观、关于 |
+
+### 未实现
+
+| 优先级 | 功能 | 阻塞点 |
+| --- | --- | --- |
+| P0 | 登录（URS + 447 风控） | 无 |
+| P0 | 下载游戏 | 依赖登录 |
+| P1 | 模组热重载 | 无 |
+| P1 | 项目/世界导出 | 无 |
+| P2 | 多开与联机 | 需完整 RPC 协议 |
+| P2 | 深度文件校验 | 无 |
+
+完整清单见 **[功能清单](docs/FEATURES.md)**。
+
+---
+
+## 软件生命周期
+
+三层进程，链式启动、各自管理退出：
+
+```
+Electron 主进程  ──spawn──▶  mcdev-core.exe  ──spawn──▶  Minecraft.Windows.exe
+```
+
+| 阶段 | 关键行为 |
+| --- | --- |
+| 应用启动 | 挂隐藏菜单 → 注册 IPC → 建窗口 → spawn 内核 → 等 `core.ready` → 拉取真实数据 |
+| 内核未就绪 | 界面**降级运行**，不白屏，提示「业务内核未就绪」 |
+| 单次调用 | 30 秒超时，超时 reject，前端弹提示 |
+| 测试会话 | 起两个 TCP 服务 → 注入包 → 写 level.dat → 生成配置 → spawn 游戏 |
+| 测试互斥 | 全局只允许一个会话；运行中开测弹窗锁表单、只留停止入口 |
+| 测试停止 | 先关服务 → 等 3 秒让游戏自己退 → 超时才强杀 |
+| 应用退出 | 拦下默认退出 → 关内核 stdin 让其停掉测试 → 等内核退出（最多 6 秒）→ 退出 |
+
+完整说明见 **[软件生命周期](docs/LIFECYCLE.md)**。
+
+---
+
+## 前端规范
+
+前端遵循桌面应用规范，核心约束：
+
+| 约束 | 说明 |
+| --- | --- |
+| 字号阶梯 | 严格 4 种：12 / 13 / 15 / 20px，最小 12px |
+| 描边 | 统一 0.5px |
+| 强调色 | 全界面仅一种（松绿 `#2f6b52`） |
+| 阴影 | 面板一律纯平，大阴影只给浮层 |
+| 圆角 | 嵌套时按 `R_inner = max(0, R_outer - padding)` |
+| 分隔符 | 禁用中点「·」，改用留白或 0.5px 细线 |
+| 主题 | 深色模式字重下调一档（抵消光晕发胖） |
+| 日志区 | 强制 LTR，等宽数字 |
+
+### 验收门禁
+
+| 检查 | 标准 | 工具 |
+| --- | --- | --- |
+| 阴影裁切 | `cut === 0` | `tools/clip-audit.js` |
+| 字号阶梯 | 只允许 12/13/15/20 | `tools/probe-typography.js` |
+| 无中点分隔符 | 全文无 `·` | 同上 |
+| 横向溢出 | `overflowX === 0` | 同上 |
+
+完整说明见 **[前端规范](docs/FRONTEND.md)**。
+
+---
+
+## 核心功能实现
+
+只写结论，不写试错过程。
+
+### 启动测试
+
+**这是整个项目最复杂的部分**，分七步：
+
+| 步骤 | 做什么 | 关键点 |
+| --- | --- | --- |
+| ① 起服务 | 日志 TCP + 启动器 RPC | **必须先监听再启动游戏**，否则游戏连不上会崩 |
+| ② 注入包 | junction 到 `games\com.netease\` | 不是 `MinecraftPE_Netease\behavior_packs\` |
+| ③ 写 level.dat | 世界参数进 NBT | 不是写 cppconfig |
+| ④ 写包清单 | `world_behavior_packs.json` | **无 `netease_` 前缀** |
+| ⑤ 生成配置 | 极简四段结构 | `room_info` 必须是空对象 |
+| ⑥ 启动游戏 | 只传 `config=` / `loggingIP` / `loggingPort` | 不传 `dc_tag1`、不传 `errorlog` |
+| ⑦ 清理 | 配置保留 30 秒后删除 | 游戏在启动约 13 秒后才读它 |
+
+完整实现见 **[启动测试实现](docs/LAUNCH.md)**。
+
+### 三条容易踩的规则
+
+**1. 世界参数写 `level.dat`，不是 cppconfig**
+
+cppconfig 里只放 `level_id` 指路，世界名、种子、游戏模式、作弊开关全部写进 `level.dat` 的 NBT。写错位置游戏会读到无效内存。
+
+**2. 包目录是 `games\com.netease\`**
+
+`%APPDATA%\MinecraftPE_Netease\behavior_packs\` 是**普通玩家**导入包的目录，开发者测试不读那里。
+
+**3. `room_info` 必须是空对象**
+
+`"room_info": {}` 可以，往里填内容（token / room_id / 任何字段）都会让游戏走多人房间初始化，然后崩。
+
+---
+
+## 文档索引
+
+| 文档 | 内容 |
+| --- | --- |
+| [PRD2.md](docs/PRD2.md) | 产品需求 |
+| [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | 初版实现设计（部分已被后续实现取代） |
+| [FRONTEND.md](docs/FRONTEND.md) | 前端规范、设计系统、验收记录 |
+| [LAUNCH.md](docs/LAUNCH.md) | **启动测试完整实现** |
+| [FEATURES.md](docs/FEATURES.md) | 功能清单与待办 |
+| [STRUCTURE.md](docs/STRUCTURE.md) | 项目结构与模块职责 |
+| [LIFECYCLE.md](docs/LIFECYCLE.md) | 进程生命周期 |
+
+---
+
+## 许可
+
+ISC
+
+JetBrains Mono 字体以 SIL Open Font License 1.1 授权随软件分发。

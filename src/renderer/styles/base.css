@@ -1,0 +1,243 @@
+/* ============================================================
+   Base — 重置、排版、滚动、焦点、动效降级
+   ============================================================ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  line-height: 1.53;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+  /* 桌面软件语义：正文不可拖选，输入与日志区例外 */
+  user-select: none;
+  cursor: default;
+}
+
+input,
+textarea,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: default;
+}
+
+svg {
+  display: block;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+/* —— 可选中的区域 —— */
+.selectable,
+input,
+textarea,
+.console {
+  user-select: text;
+}
+
+/* —— 滚动条：细、无轨道、悬停加深 —— */
+.scroll {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.scroll::-webkit-scrollbar,
+.console::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.scroll::-webkit-scrollbar-track,
+.console::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scroll::-webkit-scrollbar-thumb,
+.console::-webkit-scrollbar-thumb {
+  background: rgba(32, 29, 25, 0.16);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--r-pill);
+}
+
+.scroll::-webkit-scrollbar-thumb:hover,
+.console::-webkit-scrollbar-thumb:hover {
+  background: rgba(32, 29, 25, 0.3);
+  background-clip: content-box;
+}
+
+[data-theme="dark"] .scroll::-webkit-scrollbar-thumb,
+[data-theme="dark"] .console::-webkit-scrollbar-thumb {
+  background: rgba(245, 240, 232, 0.18);
+  background-clip: content-box;
+}
+
+/* —— 焦点环：键盘可见，鼠标不打扰 —— */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* —— 数字防抖 —— */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— 减弱动效双层守卫 —— */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+[data-reduce-motion="true"] *,
+[data-reduce-motion="true"] *::before,
+[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* —— 骨架屏：2.0s / 105° 扫光（wave 级联、lockstep 齐步呼吸） —— */
+.skel {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-1);
+  background: rgba(32, 29, 25, 0.055);
+}
+
+[data-theme="dark"] .skel {
+  background: rgba(245, 240, 232, 0.08);
+}
+
+.skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.55) 45%,
+    transparent 70%
+  );
+  animation: skel-sweep 2s var(--ease) infinite;
+}
+
+[data-theme="dark"] .skel::after {
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgba(245, 240, 232, 0.09) 45%,
+    transparent 70%
+  );
+}
+
+[data-motion="wave"] .skel::after {
+  animation-delay: calc(var(--skel-i, 0) * 90ms);
+}
+
+[data-motion="lockstep"] .skel {
+  animation: skel-breathe 2s var(--ease) infinite;
+}
+
+[data-motion="lockstep"] .skel::after {
+  animation: none;
+}
+
+@keyframes skel-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes skel-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* —— 通用工具类 —— */
+.hidden {
+  display: none !important;
+}
+
+.truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.balance {
+  text-wrap: balance;
+}
+
+.dot {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.dot.ok {
+  background: var(--ok);
+}
+
+.dot.warn {
+  background: var(--warn);
+}
+
+.dot.danger {
+  background: var(--danger);
+}
+
+.vsep {
+  width: 0.5px;
+  height: 9px;
+  flex: 0 0 0.5px;
+  background: var(--line-strong);
+  opacity: 0.7;
+}
