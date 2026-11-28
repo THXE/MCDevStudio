@@ -972,9 +972,18 @@
     </div>
 
     <div class="modal-body">
+      <div class="field" id="mcNameField">
+        <label class="field-label" for="mcName">
+          作品名称
+          <button type="button" class="hint" data-tip="项目卡片与编辑器内显示的名称" aria-label="项目卡片与编辑器内显示的名称"><svg><use href="#i-info" /></svg></button>
+        </label>
+        <input class="input" id="mcName" placeholder="项目显示名称" />
+        <div class="field-error">作品名称不能为空</div>
+      </div>
+
       <div class="field">
-        <label class="field-label">项目</label>
-        <input class="input" id="mcName" readonly />
+        <label class="field-label">项目目录</label>
+        <input class="input" id="mcFolder" readonly />
       </div>
 
       <div class="field">
@@ -987,9 +996,10 @@
         <select class="select" id="mcWorld"></select>
       </div>
 
-      <div class="field">
+      <div class="field" id="mcNsField">
         <label class="field-label" for="mcNamespace">命名空间</label>
-        <input class="input" id="mcNamespace" />
+        <input class="input" id="mcNamespace" placeholder="可留空" />
+        <div class="field-error">仅允许小写字母、数字与下划线，且不能以数字开头</div>
       </div>
     </div>
 

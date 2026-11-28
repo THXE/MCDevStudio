@@ -40,6 +40,16 @@ import {
 import { api, describeError } from './api.js';
 
 /* ============================================================
+   校验规则（新建 / 导入 / 项目配置三处共用，避免各写一份）
+   ============================================================ */
+
+/** 目录名不允许空格与文件系统非法字符 */
+const ILLEGAL_FOLDER = /[\s\\/:*?"<>|]/;
+
+/** 命名空间：与内核 validate_namespace 对齐，不允许数字开头 */
+const NS_RULE = /^[a-z_][a-z0-9_]*$/;
+
+/* ============================================================
    全局状态
    ============================================================ */
 
@@ -1931,7 +1941,10 @@ function openConfig(project) {
   configProject = project;
 
   $('#mcName').value = project.displayName;
+  $('#mcFolder').value = project.path;
   $('#mcNamespace').value = project.namespace;
+  setFieldInvalid($('#mcNameField'), false);
+  setFieldInvalid($('#mcNsField'), false);
 
   const gameSelect = $('#mcGame');
   gameSelect.innerHTML = '';
@@ -1956,18 +1969,42 @@ function openConfig(project) {
 }
 
 function initConfigModal() {
+  const nameInput = $('#mcName');
+  const nsInput = $('#mcNamespace');
+
   $('#btnSaveConfig').addEventListener('click', async () => {
     if (!configProject) return;
 
+    const displayName = nameInput.value.trim();
+    const namespace = nsInput.value.trim();
+
+    // 作品名称必填；命名空间可留空，非空时必须合法
+    if (!displayName) {
+      setFieldInvalid($('#mcNameField'), true);
+      toast('请填写作品名称', 'error');
+      nameInput.focus();
+      return;
+    }
+    setFieldInvalid($('#mcNameField'), false);
+
+    if (namespace !== '' && !NS_RULE.test(namespace)) {
+      setFieldInvalid($('#mcNsField'), true);
+      toast('命名空间仅允许小写字母、数字与下划线，且不能以数字开头', 'error');
+      return;
+    }
+    setFieldInvalid($('#mcNsField'), false);
+
     const payload = {
       id: configProject.id,
+      displayName,
       gameId: $('#mcGame').value || '',
       lastWorldId: $('#mcWorld').value || '',
-      namespace: $('#mcNamespace').value.trim()
+      namespace
     };
 
     try {
       const updated = await api.updateProject(payload);
+      configProject.displayName = updated.displayName;
       configProject.gameId = updated.gameId || null;
       configProject.lastWorldId = updated.lastWorldId || null;
       configProject.namespace = updated.namespace;
@@ -2002,16 +2039,12 @@ function initNewProjectModal() {
   const titleInput = $('#npTitleInput');
   const locationInput = $('#npLocation');
 
-  const ILLEGAL = /[\s\\/:*?"<>|]/;
-  // 与内核 validate_namespace 对齐：不允许数字开头
-  const NS_RULE = /^[a-z_][a-z0-9_]*$/;
-
-  bindFieldRevalidate(nameInput, (value) => value !== '' && ILLEGAL.test(value));
+  bindFieldRevalidate(nameInput, (value) => value !== '' && ILLEGAL_FOLDER.test(value));
   bindFieldRevalidate(nsInput, (value) => value !== '' && !NS_RULE.test(value));
 
   titleInput.addEventListener('input', () => {
     if (titleInput.value.trim() && !nameInput.dataset.touched) {
-      const slug = titleInput.value.trim().replace(ILLEGAL, '');
+      const slug = titleInput.value.trim().replace(ILLEGAL_FOLDER, '');
       if (slug) nsInput.value = slug.toLowerCase().replace(/[^a-z0-9_]/g, '');
     }
   });
@@ -2031,7 +2064,7 @@ function initNewProjectModal() {
     const folderName = nameInput.value.trim();
     const namespace = nsInput.value.trim();
 
-    setFieldInvalid($('#npNameField'), folderName === '' || ILLEGAL.test(folderName));
+    setFieldInvalid($('#npNameField'), folderName === '' || ILLEGAL_FOLDER.test(folderName));
     setFieldInvalid($('#npNsField'), namespace === '' || !NS_RULE.test(namespace));
 
     if (!displayName) {
@@ -2039,7 +2072,7 @@ function initNewProjectModal() {
       titleInput.focus();
       return;
     }
-    if (!folderName || ILLEGAL.test(folderName)) return;
+    if (!folderName || ILLEGAL_FOLDER.test(folderName)) return;
     if (!namespace || !NS_RULE.test(namespace)) return;
 
     if (state.projects.some((item) => item.folderName === folderName)) {
