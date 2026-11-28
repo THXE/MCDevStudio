@@ -521,7 +521,10 @@ function renderProjects() {
         el('div', { class: 'pcard-meta' }, [
           el('span', { text: project.type === 'mod' ? '模组' : '地图' }),
           el('span', { class: 'vsep' }),
-          el('span', { class: 'path', text: project.namespace }),
+          // 导入的项目命名空间为空，此时不显示这一节，避免留下孤立分隔符
+          project.namespace
+            ? el('span', { class: 'path', text: project.namespace })
+            : el('span', { class: 'path', text: '未设命名空间' }),
           el('span', { class: 'vsep' }),
           el('span', { text: timeAgo(project.updatedAt) })
         ])
@@ -576,9 +579,53 @@ function initDevPage() {
     renderProjects();
   });
 
-  $('#btnImportProject').addEventListener('click', () => {
-    toast('导入项目需要选择包含 manifest.json 的目录', 'info');
+  $('#btnImportProject').addEventListener('click', importProjectFromDialog);
+}
+
+/**
+ * 导入已有项目目录。
+ *
+ * 目录可以是项目根（下含 behavior_pack / resource_pack），也可以是单个包目录；
+ * 内核会递归找 manifest.json 判定包类型。命名空间导入时留空，
+ * 由用户在「项目配置」里补填——它只影响新建物品/方块的前缀，不影响导入本身。
+ */
+async function importProjectFromDialog() {
+  const path = await window.mcdev?.dialog.selectDirectory({
+    title: '选择项目目录（需包含 manifest.json）'
   });
+  if (!path) return;
+
+  try {
+    const record = await api.importProject(path, '');
+
+    state.projects.unshift({
+      id: record.id,
+      displayName: record.displayName,
+      folderName: record.folderName,
+      namespace: record.namespace,
+      path: record.path,
+      type: record.type,
+      template: record.template,
+      pinned: Boolean(record.pinned),
+      updatedAt: record.updatedAt,
+      packs: record.packs || [],
+      gameId: record.gameId || null,
+      lastWorldId: record.lastWorldId || null
+    });
+
+    // goPage('dev') 内部会调用 renderProjects()
+    renderHome();
+    goPage('dev');
+
+    const packCount = (record.packs || []).length;
+    toast(
+      packCount > 0
+        ? `已导入项目「${record.displayName}」，识别到 ${packCount} 个包`
+        : `已导入项目「${record.displayName}」，未识别到包`
+    );
+  } catch (error) {
+    toast(describeError(error), 'error');
+  }
 }
 
 /* ---------- 项目右键菜单 ---------- */
