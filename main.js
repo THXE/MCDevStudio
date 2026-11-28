@@ -4,6 +4,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron')
 const path = require('node:path');
 const fs = require('node:fs');
 const { CoreClient } = require('./src/main/core-client');
+const { registerAuthAndDownloadIpc } = require('./src/main/ipc-auth');
 
 const ROOT = __dirname;
 const RENDERER = path.join(ROOT, 'src', 'renderer');
@@ -35,6 +36,9 @@ const LOG_WINDOW_CHECK = process.argv.includes('--log-window-check');
 
 let mainWindow = null;
 let logWindow = null;
+
+/** 登录/下载接线层的清理句柄（退出时取消进行中的验证与下载） */
+let authDisposer = null;
 
 /**
  * 跨窗口外观状态。
@@ -440,6 +444,13 @@ function registerIpc() {
   ipcMain.on('log:close', () => {
     if (logWindow && !logWindow.isDestroyed()) logWindow.close();
   });
+
+  // 登录与下载：网络与密码学全部在主进程完成（见 docs/登录与下载.md）。
+  // 本文件只做装配，通道注册与状态机在 src/main/ipc-auth.js。
+  authDisposer = registerAuthAndDownloadIpc({
+    getMainWindow: () => mainWindow,
+    getCoreClient: () => core
+  });
 }
 
 function sleep(ms) {
@@ -605,6 +616,17 @@ async function runEval(win, target) {  try {
     const probe = EVAL_FILE
       ? fs.readFileSync(path.join(ROOT, 'tools', EVAL_FILE.split('=')[1]), 'utf8')
       : 'document.title';
+
+    // 自动化探针需要真实凭据时，由主进程从环境变量注入页面上下文。
+    // 只在探针场景注入，且不落盘、不写日志；应用正常路径完全不经过这条分支。
+    if (process.env.MCDEV_PROBE_PWD) {
+      await win.webContents.executeJavaScript(
+        `window.MCDEV_PROBE_PWD = ${JSON.stringify(process.env.MCDEV_PROBE_PWD)};
+         window.MCDEV_PROBE_EMAIL = ${JSON.stringify(process.env.MCDEV_PROBE_EMAIL || '')};
+         true;`,
+        true
+      );
+    }
 
     const result = await win.webContents.executeJavaScript(probe, true);
     console.log('EVAL_RESULT ' + JSON.stringify(result, null, 2));
@@ -835,6 +857,44 @@ app.whenReady().then(() => {
   }
 
   mainWindow.webContents.once('did-finish-load', () => {
+    // --diag-zip64：在主进程内探测官方游戏包是否为 ZIP64。
+    // 需要在主进程里跑是因为 ZIP64 判定要用到签名 URL 与登录会话，
+    // 两者都只存在于主进程（渲染进程拿不到凭据，也算不了签名）。
+    if (process.argv.includes('--diag-zip64')) {
+      (async () => {
+        try {
+          const detect = require('./tools/probe-zip64-main');
+          const sessionStore = require('./src/main/session-store');
+          const mcs = require('./src/main/mcs');
+          const result = await detect.detectZip64({ sessionStore, mcs });
+          console.log('ZIP64_DIAG ' + JSON.stringify(result, null, 2));
+        } catch (error) {
+          console.error('ZIP64_DIAG_FAIL ' + (error && error.message ? error.message : error));
+        }
+        await sleep(150);
+        app.exit(0);
+      })();
+      return;
+    }
+
+    // --diag-realzip：用真实官方包的中央目录验证 ZIP64 解析链路
+    if (process.argv.includes('--diag-realzip')) {
+      (async () => {
+        try {
+          const verify = require('./tools/probe-realzip-main');
+          const sessionStore = require('./src/main/session-store');
+          const mcs = require('./src/main/mcs');
+          const result = await verify.verifyRealZip64({ sessionStore, mcs });
+          console.log('REALZIP_DIAG ' + JSON.stringify(result, null, 2));
+        } catch (error) {
+          console.error('REALZIP_DIAG_FAIL ' + (error && error.stack ? error.stack : error));
+        }
+        await sleep(150);
+        app.exit(0);
+      })();
+      return;
+    }
+
     if (EVAL_TARGET) {
       runEval(mainWindow, EVAL_TARGET);
       return;
@@ -857,7 +917,8 @@ app.whenReady().then(() => {
           captureLogShot(win, SHOT_TARGET, 'prep-log-zoom.js', Number(zoomMatch[1]));
           return;
         }
-        captureShot(win, SHOT_TARGET);
+        // 日志窗也支持 --prep：把界面推进到「已有各通道日志」等真实状态再截图
+        captureShot(win, SHOT_TARGET, PREP_FILE ? PREP_FILE.split('=')[1] : null);
       });
       return;
     }
@@ -940,6 +1001,13 @@ app.on('before-quit', (event) => {
 
   shuttingDown = true;
   event.preventDefault();
+
+  // 先取消进行中的 447 验证窗口与下载，避免它们卡住退出
+  try {
+    if (authDisposer) authDisposer.dispose();
+  } catch (error) {
+    console.error('[quit] 清理登录/下载失败:', error.message);
+  }
 
   core
     .stop()

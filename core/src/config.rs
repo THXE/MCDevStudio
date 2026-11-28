@@ -97,6 +97,41 @@ pub fn games_path() -> AppResult<PathBuf> {
     Ok(data_root()?.join("games.json"))
 }
 
+/// 登录凭据目录：`%LOCALAPPDATA%\MCDevStudio\auth\`
+///
+/// 契约第五节点明「凭据位置只允许这一个目录」。
+pub fn auth_dir() -> AppResult<PathBuf> {
+    Ok(data_root()?.join("auth"))
+}
+
+/// 会话文件。内容是主进程解密后的会话 JSON（DPAPI 加解密在 Node 侧）。
+pub fn auth_session_path() -> AppResult<PathBuf> {
+    Ok(auth_dir()?.join("session.json"))
+}
+
+/// 游戏安装目录：`%LOCALAPPDATA%\MCDevStudio\games\`
+///
+/// 与 `MinecraftPE_Netease`（游戏自身的运行数据）严格分开：
+/// 这里放的是本项目下载并校验过的游戏本体。
+pub fn games_dir() -> AppResult<PathBuf> {
+    Ok(data_root()?.join("games"))
+}
+
+/// 下载缓存目录：`%LOCALAPPDATA%\MCDevStudio\downloads\`
+///
+/// 放 `<version>-patch.json`、`minecraft-<version>.zip` 与续传用的 `.part`。
+pub fn downloads_dir() -> AppResult<PathBuf> {
+    Ok(data_root()?.join("downloads"))
+}
+
+/// 解压暂存区：`%LOCALAPPDATA%\MCDevStudio\stage\`
+///
+/// 主进程把 zip 解到这里，内核校验通过后再同卷 rename 到 `games/<version>`。
+/// **必须与 `games/` 同卷**，否则 rename 会退化成跨卷拷贝，失去原子性。
+pub fn stage_dir() -> AppResult<PathBuf> {
+    Ok(data_root()?.join("stage"))
+}
+
 pub fn ensure_dir(path: &Path) -> AppResult<()> {
     if path.is_dir() {
         return Ok(());

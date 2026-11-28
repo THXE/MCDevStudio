@@ -78,6 +78,7 @@ $RECYCLE.BIN/
 *.tgz
 tmp/
 temp/
+.temp/
 *.tmp
 # ── MCDevStudio 项目特有 ──
 # 构建产物（截图、临时目录、内核二进制）

@@ -11,6 +11,15 @@ use crate::world;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
+/// 取绝对路径字符串；路径函数失败时向上抛错，不静默返回空串
+fn path_string(path: AppResult<PathBuf>, what: &str) -> AppResult<Value> {
+    let path = path?;
+    if path.as_os_str().is_empty() {
+        return Err(AppError::io(format!("无法定位{}，请检查系统环境", what)));
+    }
+    Ok(json!(path.to_string_lossy().to_string()))
+}
+
 pub fn route(req: Request) -> AppResult<Value> {
     match req.method.as_str() {
         // ── 系统 ──
@@ -360,6 +369,56 @@ pub fn route(req: Request) -> AppResult<Value> {
             Ok(json!({ "removed": level_id }))
         }
         "world.newLevelId" => Ok(json!({ "levelId": world::new_level_id() })),
+
+        // ── 登录态（凭据加解密在主进程，内核只做落盘） ──
+        "auth.session.get" => crate::auth::session_state(),
+        "auth.session.set" => {
+            let session = req
+                .get("session")
+                .cloned()
+                .ok_or_else(|| AppError::invalid("缺少参数 session"))?;
+            crate::auth::save_session(&session)?;
+            crate::auth::session_state()
+        }
+        "auth.session.clear" => {
+            crate::auth::clear_session()?;
+            Ok(json!({ "state": "anonymous" }))
+        }
+
+        // ── 下载安装：路径规划、校验、原子提交 ──
+        "download.paths" => Ok(json!({
+            "auth": path_string(config::auth_dir(), "登录凭据目录")?,
+            "downloads": path_string(config::downloads_dir(), "下载缓存目录")?,
+            "games": path_string(config::games_dir(), "游戏安装目录")?,
+            "stage": path_string(config::stage_dir(), "解压暂存目录")?,
+        })),
+        "download.check" => {
+            let stage = PathBuf::from(req.str_param("stage")?);
+            let patch_text = req.str_param("patchText")?;
+            // 暂存目录由调用方（主进程）先建好；不存在是调用顺序错误，直接报错
+            let report = crate::download::check(&stage, &patch_text)?;
+            Ok(serde_json::to_value(report)?)
+        }
+        "download.commit" => {
+            let stage = PathBuf::from(req.str_param("stage")?);
+            let version = req.str_param("version")?;
+            // root 缺省时回落到软件数据目录下的 games/
+            let install_root = match req.opt_str("root").filter(|s| !s.is_empty()) {
+                Some(root) => PathBuf::from(root),
+                None => config::games_dir()?,
+            };
+            let patch_text = req.str_param("patchText")?;
+            let meta = req.get("meta").cloned();
+
+            let report = crate::download::commit(
+                &stage,
+                &version,
+                &install_root,
+                meta.as_ref(),
+                &patch_text,
+            )?;
+            Ok(serde_json::to_value(report)?)
+        }
 
         // ── 测试 ──
         "test.start" => {

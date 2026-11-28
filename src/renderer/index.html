@@ -3,13 +3,20 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+<!--
+  CSP 说明：img-src 额外放行网易头像域名。
+  开发者头像由 /users/author_info 返回的 head_img 提供，落在 163.com / 126.net /
+  netease.com 这几个域下（不同账号可能指向不同 CDN）。这里只放行这三类域名，
+  其余外域图片仍被拦截，保持默认拒绝姿态。
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://*.163.com https://*.126.net https://*.netease.com; style-src 'self' 'unsafe-inline'; script-src 'self';" />
 <title>MCDevStudio</title>
 <link rel="stylesheet" href="./styles/tokens.css" />
 <link rel="stylesheet" href="./styles/base.css" />
 <link rel="stylesheet" href="./styles/layout.css" />
 <link rel="stylesheet" href="./styles/components.css" />
 <link rel="stylesheet" href="./styles/pages.css" />
+<link rel="stylesheet" href="./styles/download.css" />
 </head>
 <body>
 
@@ -888,11 +895,11 @@
 
       <div id="mdProgress"></div>
 
-      <div class="notice" style="margin:0" id="mdNotice">
+      <div class="notice hidden" style="margin:0" id="mdNotice">
         <span class="notice-icon"><svg><use href="#i-alert" /></svg></span>
         <span class="notice-body">
-          <span class="notice-title">需要登录开发者账号</span>
-          <span class="notice-desc">版本清单由网易开发者平台签发，未登录无法获取下载地址。</span>
+          <span class="notice-title" id="mdNoticeTitle">需要登录开发者账号</span>
+          <span class="notice-desc" id="mdNoticeDesc">版本清单由网易开发者平台签发，未登录无法获取下载地址。</span>
         </span>
       </div>
     </div>
@@ -925,13 +932,20 @@
         <div class="field-error">请输入密码</div>
       </div>
 
-      <div class="field hidden" id="mlCaptchaField">
-        <label class="field-label" for="mlCaptcha">验证码</label>
-        <input class="input" id="mlCaptcha" placeholder="风控触发时必填" />
-        <div class="field-error">验证码不正确</div>
+      <!--
+        风控验证不使用手填验证码：真实 447 由主进程开内嵌窗口加载官方验证页
+        （docs/登录与下载.md 2.7），validate 经回环服务直接回传主进程，
+        前端只需展示这段等待提示，故原本的 mlCaptcha 输入框已移除。
+      -->
+      <div class="notice hidden" id="mlChallengeHint" style="margin:0 0 14px">
+        <span class="notice-icon"><svg><use href="#i-info" /></svg></span>
+        <span class="notice-body">
+          <span class="notice-title">等待安全验证</span>
+          <span class="notice-desc">请在弹出窗口中完成安全验证，验证通过后会自动登录。</span>
+        </span>
       </div>
 
-      <div class="switch-group">
+      <div class="switch-group" id="mlSwitchGroup">
         <label class="switch-row">
           <span>保持登录</span>
           <span class="switch">
@@ -941,7 +955,7 @@
         </label>
       </div>
 
-      <div class="agree-row">
+      <div class="agree-row" id="mlAgreeRow">
         <input type="checkbox" class="checkbox" id="mlAgree" />
         <span class="agree-text">
           我已阅读并同意
@@ -1030,6 +1044,88 @@
 </div>
 
 <div class="toasts" id="toasts"></div>
+
+<!-- ================= 下载悬浮球 =================
+     下载在后台进行时常驻左下角：环形描边显示进度，点击展开详情面板。
+     默认 hidden，由 app.js 按 state.download.running 控制显隐。 -->
+<button class="dl-orb" id="dlOrb" type="button" hidden aria-label="下载进度">
+  <svg class="dl-orb-ring" viewBox="0 0 48 48" aria-hidden="true">
+    <circle class="track" cx="24" cy="24" r="21" />
+    <!-- r=21 → 周长 2πr ≈ 131.95；dasharray 在 JS 里按实际周长设置 -->
+    <circle class="fill" id="dlOrbRing" cx="24" cy="24" r="21" stroke-dasharray="131.95" stroke-dashoffset="131.95" />
+  </svg>
+  <svg class="dl-orb-icon" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M8 2.7v7.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+    <path d="M5.1 7 8 9.9 10.9 7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M3 10.4v2.15a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5V10.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+  </svg>
+</button>
+
+<!-- ================= 下载详情面板 =================
+     信息层级（自上而下阅读）：
+       ① 百分比（20px，唯一的主视觉，紧贴进度条上方）
+       ② 进度条（6px，实色强调条）
+       ③ 阶段文案（12px 次要）
+       ④ 三项统计（两行布局，避免长数字被截断）
+       ⑤ 速度曲线（默认折叠，需要时才展开）
+       ⑥ 取消按钮（实心强调色，权重高于灰色幽灵按钮）
+
+     关闭方式：点击面板外部任意区域收起（无右上角 ×）。
+     收起只是把界面让开，下载仍在后台继续，点悬浮球可重新展开。 -->
+<div class="dl-panel" id="dlPanel" hidden role="dialog" aria-label="下载详情">
+  <div class="dl-panel-head">
+    <span class="dl-panel-version" id="dlPanelVersion">下载游戏</span>
+  </div>
+
+  <!-- 主视觉：百分比 -->
+  <div class="dl-panel-progress">
+    <div class="dl-panel-pct" id="dlPanelPct">—</div>
+    <div class="dl-panel-stage-text" id="dlPanelStage">准备中</div>
+    <div class="dl-panel-track">
+      <div class="dl-panel-fill" id="dlPanelFill" style="width:0%"></div>
+    </div>
+  </div>
+
+  <!-- 三列改成两行：速度 / 剩余并列第一行，已下载独占第二行。
+       原因是「已下载」的值形如 "1.68 GB / 2.51 GB"，比另两项长得多，
+       三列等宽会把它截断成 "1.68 GB / 2..."，信息反而丢失。 -->
+  <div class="dl-panel-stats">
+    <div class="dl-stat">
+      <div class="dl-stat-label">速度</div>
+      <div class="dl-stat-value" id="dlStatSpeed">—</div>
+    </div>
+    <div class="dl-stat">
+      <div class="dl-stat-label">剩余</div>
+      <div class="dl-stat-value" id="dlStatEta">—</div>
+    </div>
+    <div class="dl-stat dl-stat-wide">
+      <div class="dl-stat-label">已下载</div>
+      <div class="dl-stat-value" id="dlStatReceived">—</div>
+    </div>
+  </div>
+
+  <!-- 速度曲线：默认折叠。已有实时速度数字，曲线只作为「想细看波动」时的补充，
+       常驻显示会占用大量纵向空间、增加噪音。 -->
+  <button class="dl-spark-toggle" id="dlSparkToggle" type="button" aria-expanded="false">
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path id="dlSparkChevron" d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+    <span>速度曲线</span>
+  </button>
+
+  <div class="dl-spark-wrap" id="dlSparkWrap" hidden>
+    <!-- viewBox 与面板内容区等宽，坐标由 JS 生成。
+         不用 preserveAspectRatio="none"：非等比拉伸会把线压成一块实心区域。 -->
+    <svg class="dl-spark" id="dlSpark" viewBox="0 0 280 52" aria-hidden="true">
+      <path class="dl-spark-area" id="dlSparkArea" d="" />
+      <path class="dl-spark-line" id="dlSparkLine" d="" />
+    </svg>
+  </div>
+
+  <div class="dl-panel-foot">
+    <button class="btn dl-cancel" id="dlPanelCancel" type="button">取消下载</button>
+  </div>
+</div>
 
 <script type="module" src="./app.js"></script>
 </body>

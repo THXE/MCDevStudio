@@ -693,7 +693,9 @@
 }
 
 .log-src {
-  flex: 0 0 calc(var(--log-font-size, 12px) * 3.8);
+  /* 来源标记最长是 STDERR（6 字符），列宽要能容纳它：
+     等宽字体单字符约 0.6em，6 字符 ≈ 3.6em，留出余量取 4.6em */
+  flex: 0 0 calc(var(--log-font-size, 12px) * 4.6);
   color: var(--text-3);
   text-transform: uppercase;
   user-select: none;
@@ -715,12 +717,15 @@
   color: var(--warn);
 }
 
+/* 来源标记按通道着色：模组走强调色，游戏 stdout 保持次要灰 */
 .log-line.mod .log-src {
   color: var(--accent);
 }
 
-.log-line.mod .log-text {
-  color: var(--text);
+/* stderr 是游戏进程自己的错误流，来源标记用危险色，
+   与模组 TCP 的强调色区分开，一眼能看出是哪条通道出的问题 */
+.log-line.stderr .log-src {
+  color: var(--danger);
 }
 
 .log-line.system .log-text {

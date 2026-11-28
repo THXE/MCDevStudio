@@ -1,0 +1,376 @@
+/* ============================================================
+   下载悬浮球与详情面板
+   ------------------------------------------------------------
+   用途：下载在后台进行时，左下角常驻一个圆形按钮，
+   描边一圈显示进度；点击展开成面板，显示速度、曲线与取消入口。
+
+   设计约束（遵循 前端规范）：
+   · 字号只用 12 / 13 / 15 / 20px
+   · 描边统一 0.5px
+   · 强调色仅 --accent
+   · 面板纯平，只有浮层用大阴影
+   · 圆角嵌套按 R_inner = max(0, R_outer - padding)
+   ============================================================ */
+
+/* ---------- 悬浮球 ----------
+   位置：右下角。toast 原本也在右下角，靠 --dl-reserve 给它让出空间，
+   避免「下载完成」提示正好压在悬浮球上。 */
+
+.dl-orb {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 320;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--accent);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow-pop);
+  /* 只在进出场用过渡，进度环由 SVG 自己控制，避免双重动画 */
+  transition:
+    transform 0.18s var(--ease),
+    opacity 0.18s var(--ease);
+}
+
+.dl-orb:hover {
+  transform: translateY(-1px);
+}
+
+.dl-orb:active {
+  transform: translateY(0);
+}
+
+.dl-orb[hidden] {
+  display: none;
+}
+
+/* 进度环：用 SVG stroke-dasharray 画，比 conic-gradient 更稳（不糊） */
+.dl-orb-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* -90deg 让起点在 12 点方向 */
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.dl-orb-ring circle {
+  fill: none;
+  stroke-width: 2;
+}
+
+.dl-orb-ring .track {
+  stroke: var(--line-strong);
+}
+
+.dl-orb-ring .fill {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.3s var(--ease);
+}
+
+/* 中轴图标：下载箭头 */
+.dl-orb-icon {
+  width: 18px;
+  height: 18px;
+  /* 让图标在环内居中，视觉上略偏下一点点更像「下载」 */
+  margin-top: 1px;
+}
+
+/* 终态：完成/失败时给个静态色提示，不做动画 */
+.dl-orb.is-done {
+  color: var(--ok);
+}
+
+.dl-orb.is-error {
+  color: var(--danger);
+}
+
+/* ---------- 展开面板 ----------
+   面板从球的位置向左上展开：右下角对齐，宽度向外长。
+   用 right/bottom 定位而不是 left，这样球在哪面板就贴哪，改位置时只需改一处。 */
+
+.dl-panel {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 321;
+  width: 336px;
+  background: var(--raised);
+  border: 0.5px solid var(--line-strong);
+  border-radius: var(--r-4);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+  /* 从球的右下角长出来 */
+  transform-origin: calc(100% - 24px) calc(100% - 24px);
+  animation: dl-panel-in 0.2s var(--ease-out);
+}
+
+.dl-panel[hidden] {
+  display: none;
+}
+
+@keyframes dl-panel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* 用户在设置里勾了「减弱动效」时不播动画 */
+[data-reduce-motion="true"] .dl-panel {
+  animation: none;
+}
+
+.dl-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* 顶部内边距加大：面板内容密集，靠留白建立呼吸 */
+  padding: 14px 16px 0;
+}
+
+/* 版本号只是「哪个版本」的次要标识：12px、次级灰。
+   主视觉让给下面的百分比，避免标题和阶段文案抢同一层注意力。
+   头区不再有 × 按钮——收起靠点击面板外部或 Esc。 */
+.dl-panel-version {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  font-weight: var(--w-md);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  /* 版本号可能很长，截断而不是换行 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 主视觉区：百分比 + 阶段 + 进度条 ----------
+   百分比是面板里唯一需要「一眼看到」的信息，用最大字号 20px，
+   并且紧贴进度条上方，让「数字 ↔ 图形」形成一组。
+   阶段文案降到 12px 次级灰，只作为百分比的注释。 */
+
+.dl-panel-progress {
+  padding: 10px 16px 0;
+}
+
+.dl-panel-pct {
+  font-size: var(--fs-lg);
+  font-weight: var(--w-lg);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  /* 百分比只有几位，不让它撑宽整行 */
+  letter-spacing: -0.01em;
+}
+
+.dl-panel-stage-text {
+  margin-top: 3px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 进度条：加高到 6px 并贴紧百分比，形成一体的「进度」区块 */
+.dl-panel-track {
+  height: 6px;
+  margin-top: 8px;
+  border-radius: var(--r-pill);
+  background: rgba(32, 29, 25, 0.12);
+  overflow: hidden;
+}
+
+[data-theme="dark"] .dl-panel-track {
+  background: rgba(245, 240, 232, 0.16);
+}
+
+.dl-panel-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  transition: width 0.3s var(--ease);
+}
+
+/* 剩余时间可能较长（"约 1 分 12 秒"），给它稍宽的列，
+   避免在窄列里被压到换行或截断；速度列则短，不需要那么宽。 */
+.dl-panel-stats {
+  display: grid;
+  /* 速度窄、剩余宽 */
+  grid-template-columns: auto 1fr;
+  /* 行内间距 12px，行间 14px，比原来更松 */
+  gap: 14px 16px;
+  padding: 16px 16px 0;
+}
+
+.dl-panel-stats .dl-stat {
+  min-width: 0;
+}
+
+/* 已下载：跨两列独占一行 */
+.dl-panel-stats .dl-stat-wide {
+  grid-column: 1 / -1;
+  /* 与上一行的速度/剩余拉开一点，避免看成同一组 */
+  padding-top: 2px;
+  border-top: 0.5px solid var(--line-faint);
+}
+
+.dl-stat-label {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.dl-stat-value {
+  margin-top: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  /* 速度会跳变，固定等宽避免抖动 */
+  font-family: var(--font-mono);
+  /* 数字不折行：宁可微微截断也不让面板高度跳动 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 速度曲线（默认折叠） ----------
+   已有实时速度数字，曲线只服务「想细看波动」的场景。
+   常驻会占掉整块纵向空间且增加噪音，所以默认收起。 */
+
+.dl-spark-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 12px 16px 0;
+  padding: 4px 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  /* 按钮本身不撑满，只占内容宽度 */
+  width: auto;
+}
+
+.dl-spark-toggle:hover {
+  color: var(--text-2);
+}
+
+.dl-spark-toggle svg {
+  width: 12px;
+  height: 12px;
+  /* 收起态箭头朝右，展开时转 90° 朝下 */
+  transition: transform 0.15s var(--ease);
+}
+
+.dl-spark-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.dl-spark-wrap {
+  padding: 4px 16px 0;
+}
+
+.dl-spark-wrap[hidden] {
+  display: none;
+}
+
+/* 速度曲线
+   宽交给块级自动填满 + 左右由父级 padding 提供，不要写 calc()：
+   SVG 是替换元素，与 viewBox 固有比例冲突时实测算出 0 宽。 */
+.dl-spark {
+  display: block;
+  width: 100%;
+  height: 52px;
+  /* 曲线是数据可视化，不参与文字对比度门禁 */
+  color: var(--accent);
+  overflow: visible;
+}
+
+/* 面积只做很淡的底，主视觉是那条线：
+   两边都用强调色时，面积会把线彻底盖住，看起来就是一块实心矩形。 */
+.dl-spark-area {
+  fill: var(--accent);
+  fill-opacity: 0.14;
+  stroke: none;
+}
+
+.dl-spark-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  /* 容器宽度与 viewBox 不同宽时保持线宽不变，不被拉粗或压细 */
+  vector-effect: non-scaling-stroke;
+}
+
+/* ---------- 底部操作区 ----------
+   取消按钮用「实心强调色」而不是危险红：
+   下载可续传、不破坏数据，不属于不可逆操作；
+   但它是面板里唯一的动作，需要明确的视觉权重（灰色幽灵按钮在深色下几乎看不见）。
+   同时加高到 34px、加粗字重，让它看起来「可点」。 */
+
+.dl-panel-foot {
+  display: flex;
+  gap: 8px;
+  /* 与上方内容拉开距离，曲线与按钮之间需要呼吸空间 */
+  padding: 18px 16px 16px;
+}
+
+.dl-panel-foot .btn {
+  flex: 1;
+}
+
+/* 面板专用：比通用 btn 更高、对比更强 */
+.dl-panel-foot .dl-cancel {
+  height: 34px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: var(--w-md);
+}
+
+.dl-panel-foot .dl-cancel:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.dl-panel-foot .dl-cancel:active {
+  background: var(--accent);
+}
+
+.dl-panel-foot .dl-cancel[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---------- 与 toast 的位置协调 ----------
+   两者都在右下角。下载中悬浮球占住 18px + 48px = 66px 高度，
+   toast 需要往上让，否则「下载已完成」会压在球上被挡住。
+   用 :has() 判断球是否可见（hidden 时不计入），避免无下载时留下空档。 */
+
+body:has(.dl-orb:not([hidden])) .toasts {
+  bottom: 76px;
+}
+
+/* 面板展开时球收起、面板更高，让得更多。
+   348px 是折叠态面板高度 + 余量；展开曲线后会更高，用一个足够大的值兜住。 */
+body:has(.dl-panel:not([hidden])) .toasts {
+  bottom: 420px;
+}

@@ -3,8 +3,10 @@
 
 mod auth;
 mod config;
+mod download;
 mod error;
 mod game;
+mod hash;
 mod launch;
 mod leveldata;
 mod launcher_server;

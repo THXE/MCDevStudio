@@ -106,10 +106,29 @@ cargo build --release --manifest-path core\Cargo.toml
 ### 运行测试
 
 ```powershell
+# 内核：62 项
 cargo test --release --manifest-path core\Cargo.toml
+
+# 登录密码学与协议：65 项
+node tools\test-login-crypto.js
+
+# SM4 国标向量：15 项
+node tools\test-sm4.js
+
+# 447 回环服务与窗口（需 Electron）：70 项
+$env:MCDEV_CAPTCHA_STUB='1'; node node_modules\electron\cli.js tools\test-captcha.js
+
+# 下载链路：150 项
+node tools\test-download.js
+
+# 端到端安装（假 CDN + 真实内核）：34 项
+node tools\test-install-flow.js
+
+# 主进程装配自检
+node tools\probe-main-wiring.js
 ```
 
-当前 9 项全部通过。
+当前合计 396 项全部通过。
 
 ---
 
@@ -160,6 +179,7 @@ MCDevStudio/
 │       ├── error.rs        错误码
 │       ├── route.rs        方法路由
 │       ├── config.rs       路径与配置
+│       ├── hash.rs         MD5（增量接口）
 │       ├── game.rs         游戏版本扫描
 │       ├── project.rs      项目脚手架
 │       ├── world.rs        存档扫描
@@ -169,10 +189,23 @@ MCDevStudio/
 │       ├── logserver.rs    模组日志 TCP
 │       ├── launcher_server.rs  启动器 RPC
 │       ├── logbuf.rs       日志缓冲
-│       └── auth.rs         会话凭据
+│       ├── auth.rs         登录态落盘
+│       └── download.rs     清单校验与原子安装
 │
 ├── src/
-│   ├── main/core-client.js     sidecar 管理
+│   ├── main/                   主进程（网络与密码学都在这里）
+│   │   ├── core-client.js      sidecar 管理
+│   │   ├── ipc-auth.js         登录与下载的 IPC 接线与状态机
+│   │   ├── sm4.js              SM4 纯 JS 实现（Electron 无 SM4）
+│   │   ├── crypto.js           RSA / MD5 / MurmurHash3 / VDF
+│   │   ├── urs.js              URS 信封与六端点
+│   │   ├── login.js            登录时序
+│   │   ├── session-store.js    DPAPI 加密凭据
+│   │   ├── captcha.js          447 回环 HTTP 服务
+│   │   ├── captcha-window.js   447 内嵌验证窗口
+│   │   ├── mcs.js              MCS 令牌 / 清单 / CDN 签名
+│   │   ├── downloader.js       断点续传下载
+│   │   └── installer.js        解压与安装编排
 │   └── renderer/               前端
 │       ├── index.html
 │       ├── app.js              页面与交互
@@ -182,7 +215,7 @@ MCDevStudio/
 │       └── log/                日志子窗口
 │
 ├── docs/                   文档
-├── tools/                  开发期自动化脚本
+├── tools/                  开发期自动化脚本（含各模块自测与探针）
 └── build/                  构建产物（不入库）
 ```
 
@@ -202,19 +235,21 @@ MCDevStudio/
 | 开发测试 | 世界选择、新建世界、模组加载、启动游戏、单测试运行态互斥、停止 |
 | 日志 | 进程管道日志、噪音过滤、搜索跳转、字体缩放 |
 | 设置 | 账号、游戏、开发测试、外观、关于 |
+| **登录** | 网易 URS 账号登录（SM4 信封 + RSA 密码 + VDF 证明）、447 风控内嵌验证窗口、DPAPI 加密保存登录凭据 |
+| **下载游戏** | 服务发现、Cookie 换 MCS 令牌、版本清单、CDN 签名、Range 续传下载、解压、逐文件 MD5 校验、原子安装 |
 
 ### 未实现
 
 | 优先级 | 功能 | 阻塞点 |
 | --- | --- | --- |
-| P0 | 登录（URS + 447 风控） | 无 |
-| P0 | 下载游戏 | 依赖登录 |
 | P1 | 模组热重载 | 无 |
 | P1 | 项目/世界导出 | 无 |
 | P2 | 多开与联机 | 需完整 RPC 协议 |
 | P2 | 深度文件校验 | 无 |
 
-完整清单见 **[功能清单](docs/功能清单.md)**。
+完整清单见 **[功能清单](docs/功能清单.md)**，登录与下载的实现契约与验证边界见 **[登录与下载](docs/登录与下载.md)**。
+
+> 登录与下载**尚未用真实开发者账号实机验收**：协议层已用假账号验证到「服务端返回业务错误而非协议错误」，447 窗口与下载安装链路已自测。详见上述文档第六节。
 
 ---
 
@@ -311,6 +346,8 @@ cppconfig 里只放 `level_id` 指路，世界名、种子、游戏模式、作�
 | [PRD2.md](docs/PRD2.md) | 产品需求 |
 | [前端规范](docs/前端规范.md) | 前端规范、设计系统、验收记录 |
 | [启动测试](docs/启动测试.md) | **启动测试完整实现** |
+| [登录与下载](docs/登录与下载.md) | **P0 实现契约**：登录协议（SM4/RSA/VDF/447）与下载游戏（清单/签名/续传/校验/安装） |
+| [登录与下载实现分析](docs/mcdev_income登录与下载实现分析.md) | 参考项目 mcdev_income 的登录与下载实现分析 |
 | [功能清单](docs/功能清单.md) | 功能清单与待办 |
 | [项目结构](docs/项目结构.md) | 项目结构与模块职责 |
 | [生命周期](docs/生命周期.md) | 进程生命周期 |

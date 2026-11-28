@@ -46,14 +46,23 @@ jumpBtn.addEventListener('click', () => {
 
 /* ---------- 行模型 ---------- */
 
-function classify(text, source) {
+/**
+ * 严重级别判定。
+ *
+ * **只看正文，不看来源**：模组 TCP 日志里同样会打出 `[error]`，
+ * 早期版本在函数开头对模组行直接 `return 'mod'`，导致模组报错
+ * 永远进不了「错误」页——这是本次要修的核心缺陷。
+ *
+ * 只认 `[error]`：游戏与 MODSDK 的日志级别统一是「小写方括号」格式，
+ * 实测本机 177 个日志文件、数万行里，错误行全部形如
+ * `20:15:15[Json][error]- ...`。曾尝试额外匹配 `Traceback` / `Exception`，
+ * 但全量日志中这两个词零命中，属于没有证据的臆测规则，
+ * 反而会把正文里恰好提到 exception 的普通行误判成错误，故不采用。
+ */
+function classify(text) {
   const lower = text.toLowerCase();
-  if (source === 'mod') return 'mod';
-  if (lower.includes('[error]') || lower.includes('traceback') || lower.includes('exception')) {
-    return 'error';
-  }
+  if (lower.includes('[error]')) return 'error';
   if (lower.includes('[warn]')) return 'warn';
-  if (source === 'system') return 'system';
   return 'info';
 }
 
@@ -70,8 +79,10 @@ function pushLine(raw) {
   const line = {
     time: raw.time || clockOf(),
     source: raw.source || 'game',
+    channel: raw.channel || 'game',
+    pipe: raw.pipe || '',
     text,
-    kind: classify(text, raw.source)
+    kind: classify(text)
   };
 
   state.lines.push(line);
@@ -97,17 +108,38 @@ function pushLine(raw) {
   }
 }
 
+/**
+ * 页签语义：
+ *   all   —— 全部
+ *   game  —— 游戏进程管道（stdout / stderr）
+ *   mod   —— 模组 TCP 通道
+ *   error —— 带 [error] 的日志（跨通道，任何来源都算）
+ *
+ * 「错误」是**级别**筛选，与前三个**通道**筛选不是同一维度，
+ * 因此不能合并成一个 kind 比较，必须分开判断。
+ */
 function matchesFilter(line) {
-  if (state.filter === 'mod' && line.kind !== 'mod') return false;
+  if (state.filter === 'game' && line.channel !== 'game') return false;
+  if (state.filter === 'mod' && line.channel !== 'mod') return false;
   if (state.filter === 'error' && line.kind !== 'error') return false;
   if (state.query && !line.text.toLowerCase().includes(state.query)) return false;
   return true;
 }
 
+/** 来源标记的展示文案：区分进程的 stdout / stderr 与模组 TCP */
+const SOURCE_LABEL = {
+  stdout: 'STDOUT',
+  stderr: 'STDERR',
+  tcp: 'MOD',
+  system: 'SYS'
+};
+
 function buildRow(line) {
-  const row = el('div', { class: `log-line ${line.kind}` }, [
+  const row = el('div', {
+    class: `log-line ${line.kind} ${line.channel}${line.pipe ? ` ${line.pipe}` : ''}`
+  }, [
     el('span', { class: 'log-time', text: line.time }),
-    el('span', { class: 'log-src', text: line.source }),
+    el('span', { class: 'log-src', text: SOURCE_LABEL[line.source] || line.source }),
     el('span', { class: 'log-text', text: line.text })
   ]);
 
@@ -133,14 +165,26 @@ function renderAll() {
   if (following) consoleEl.scrollTop = consoleEl.scrollHeight;
 }
 
+/**
+ * 空状态文案随筛选条件变化。
+ *
+ * 只有「全部」页没有内容才真的是在等游戏输出；切到「游戏」「模组」
+ * 「错误」页时缓冲里其实有日志，只是当前通道/级别没有匹配项。
+ * 一律显示「等待游戏输出」会让用户以为日志没进来。
+ */
+const EMPTY_HINT = {
+  all: ['等待游戏输出…', '游戏启动后通常需要几秒才开始产生日志'],
+  game: ['还没有游戏进程输出', '游戏启动后 stdout / stderr 会显示在这里'],
+  mod: ['还没有模组日志', '模组通过 TCP 通道连上后才会出现输出'],
+  error: ['没有错误日志', '带 [error] 的日志会汇总到这里']
+};
+
 function emptyState() {
+  const [text, hint] = EMPTY_HINT[state.filter] || EMPTY_HINT.all;
   return el('div', { class: 'log-empty' }, [
     icon('#i-terminal'),
-    el('span', { text: '等待游戏输出…' }),
-    el('span', {
-      class: 'log-empty-hint',
-      text: '游戏启动后通常需要几秒才开始产生日志'
-    })
+    el('span', { text }),
+    el('span', { class: 'log-empty-hint', text: hint })
   ]);
 }
 
@@ -400,12 +444,23 @@ const poll = {
   followSession: false
 };
 
-/** 把内核返回的 source 映射成界面分类 */
+/**
+ * 把内核返回的 source 映射成界面模型。
+ *
+ * 内核的 source 是具体的**物理通道**（stdout / stderr / tcp / system），
+ * 界面需要的是两层信息：
+ *   channel —— 大类（game / mod / system），决定「游戏」「模组」页签
+ *   source  —— 具体通道，决定来源标记显示 STDOUT / STDERR / MOD / SYS
+ *
+ * 关键点：**stderr 归入 game 通道**。stderr 是游戏进程自己的错误流，
+ * 不是模组 TCP 的内容，混进「模组」页会让用户以为模组报错。
+ */
 function mapSource(source) {
-  if (source === 'stderr') return 'stderr';
-  if (source === 'tcp') return 'mod';
-  if (source === 'system') return 'system';
-  return 'game';
+  if (source === 'tcp') return { channel: 'mod', source: 'tcp', pipe: '' };
+  if (source === 'stderr') return { channel: 'game', source: 'stderr', pipe: 'stderr' };
+  if (source === 'system') return { channel: 'system', source: 'system', pipe: '' };
+  // stdout 与未知来源都按游戏进程处理：内核只会推这四种
+  return { channel: 'game', source: 'stdout', pipe: 'stdout' };
 }
 
 /**
@@ -441,7 +496,7 @@ async function pullLogs(initial = false) {
       result.lines.forEach((line) => {
         pushLine({
           time: (line.time || '').slice(11, 19) || clockOf(),
-          source: mapSource(line.source),
+          ...mapSource(line.source),
           text: line.text
         });
       });
@@ -476,7 +531,7 @@ async function pullLogs(initial = false) {
     result.lines.forEach((line) => {
       pushLine({
         time: (line.time || '').slice(11, 19) || clockOf(),
-        source: mapSource(line.source),
+        ...mapSource(line.source),
         text: line.text
       });
     });
@@ -521,8 +576,10 @@ async function syncSessionStatus() {
   state.lines.push({
     time: clockOf(),
     source: 'system',
+    channel: 'system',
+    pipe: '',
     text: '游戏进程已退出，本次测试结束',
-    kind: 'system'
+    kind: 'info'
   });
   renderAll();
 }
@@ -542,6 +599,46 @@ function startPolling() {
 }
 
 /* ---------- 启动 ---------- */
+
+/**
+ * 供自动化探针使用的注入入口。
+ *
+ * 真实验收需要「三种通道各来一批样例，再切页签核对可见行」，
+ * 直接造 DOM 节点会绕过 classify / matchesFilter / 空状态这三处真正的逻辑，
+ * 测了等于没测。所以这里把**行模型入口**暴露出去，让探针走完整管线。
+ *
+ * 只在日志窗自身模块里挂载，主窗口没有这个对象，不构成额外的对外接口。
+ */
+window.MC_LOG_TEST = function apply(lines) {
+  const list = Array.isArray(lines) ? lines : [];
+  list.forEach((raw) => {
+    pushLine({
+      time: raw.time || clockOf(),
+      ...mapSource(raw.source),
+      text: String(raw.text ?? '')
+    });
+  });
+  // 注入等同「已经收到过输出」，否则状态栏会一边显示「等待游戏输出」
+  // 一边下面列着几行日志，自相矛盾
+  if (list.length > 0) {
+    poll.gotFirstLine = true;
+    if (!poll.ended && $('#statusText').textContent.startsWith('等待')) {
+      setStatus('日志已接入', 'ok');
+    }
+  }
+  renderAll();
+  return state.lines.length;
+};
+
+/** 切换筛选页签（探针用，等价于点一下按钮） */
+window.MC_LOG_FILTER = function apply(filter) {
+  state.filter = filter;
+  $$('#logFilter button').forEach((node) => {
+    node.setAttribute('aria-selected', String(node.dataset.filter === filter));
+  });
+  renderAll();
+  return state.lines.filter(matchesFilter).length;
+};
 
 function boot() {
   // 主题与动效偏好由主窗口广播，子窗口不再自带硬编码主题

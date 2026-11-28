@@ -225,34 +225,10 @@ export const CONFIG = {
   projectRoot: ''
 };
 
-export const DOWNLOAD_VERSIONS = [
-  {
-    id: '3.10.0.450112',
-    version: '3.10.0.450112',
-    clientType: 'opengl',
-    sizeMb: 1486,
-    publishedAt: '2026-11-20T00:00:00+08:00'
-  },
-  {
-    id: '3.10.0.448891',
-    version: '3.10.0.448891',
-    clientType: 'opengl',
-    sizeMb: 1472,
-    publishedAt: '2026-11-12T00:00:00+08:00'
-  },
-  {
-    id: '3.9.0.420447',
-    version: '3.9.0.420447',
-    clientType: 'opengl',
-    sizeMb: 1403,
-    publishedAt: '2026-10-26T00:00:00+08:00'
-  }
-];
-
-export const AUTH = {
-  state: 'anonymous', // anonymous | signing | signed | expired | offline
-  user: null
-};
+/* 登录态与下载版本清单不在前端保存示例数据：
+   两者都来自主进程 IPC（auth.status / auth:changed、download.list），
+   界面投影在 app.js 的 state.auth 与 state.download 里，不落任何假条目。
+   契约见 docs/登录与下载.md 4.1、4.3。 */
 
 export const ENGINE_OPTIONS = [
   { value: 'opengl', label: 'OpenGL' },

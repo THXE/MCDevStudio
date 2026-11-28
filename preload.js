@@ -52,5 +52,33 @@ contextBridge.exposeInMainWorld('mcdev', {
     close: () => ipcRenderer.send('log:close'),
     /** 本窗口是否跟随测试会话：true 表示游戏退出后会被主进程自动关闭 */
     followsSession: () => ipcRenderer.invoke('log:follows-session')
+  },
+
+  /**
+   * 登录。密码只向主进程单向传递，任何返回值都不含凭据。
+   * 契约见 docs/登录与下载.md 4.1。
+   */
+  auth: {
+    status: () => ipcRenderer.invoke('auth:status'),
+    login: (payload) => ipcRenderer.invoke('auth:login', payload),
+    logout: () => ipcRenderer.invoke('auth:logout'),
+    cancelChallenge: () => ipcRenderer.invoke('auth:cancelChallenge'),
+    onChanged: (handler) => {
+      const listener = (_event, payload) => handler(payload);
+      ipcRenderer.on('auth:changed', listener);
+      return () => ipcRenderer.removeListener('auth:changed', listener);
+    }
+  },
+
+  /** 下载游戏。进度事件按 stage 字段驱动界面，不读 message 做判断。 */
+  download: {
+    list: (payload) => ipcRenderer.invoke('download:list', payload),
+    start: (payload) => ipcRenderer.invoke('download:start', payload),
+    cancel: () => ipcRenderer.invoke('download:cancel'),
+    onProgress: (handler) => {
+      const listener = (_event, payload) => handler(payload);
+      ipcRenderer.on('download:progress', listener);
+      return () => ipcRenderer.removeListener('download:progress', listener);
+    }
   }
 });
