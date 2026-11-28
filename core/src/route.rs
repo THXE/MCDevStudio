@@ -195,7 +195,7 @@ pub fn route(req: Request) -> AppResult<Value> {
             let namespace = req.opt_str("namespace").unwrap_or_default();
             let dir = PathBuf::from(&path);
 
-            let mut record = project::inspect_project_dir(&dir, &namespace)?;
+            let record = project::inspect_project_dir(&dir, &namespace)?;
 
             let mut registry = project::load_registry()?;
             if registry
@@ -207,7 +207,6 @@ pub fn route(req: Request) -> AppResult<Value> {
             }
             registry.projects.push(record.clone());
             project::save_registry(&registry)?;
-            record.packs = project::discover_packs(&dir);
             Ok(serde_json::to_value(record)?)
         }
         "project.remove" => {

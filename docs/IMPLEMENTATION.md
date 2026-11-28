@@ -311,23 +311,35 @@ reload.status         桥接状态
   "version": 1,
   "projects": [
     {
-      "id": "uuid",
-      "displayName": "螃蟹",
-      "folderName": "Crab",
-      "path": "D:\\MCProjects\\Crab",
-      "namespace": "thcrab",
+      "id": "2597ddc9-4f03-4434-ae05-246f2d48837c",
+      "displayName": "显示名字",
+      "folderName": "项目名字",
+      "namespace": "th",
+      "path": "C:\\Users\\Administrator\\Desktop\\项目名字",
       "type": "mod",                    // mod | map
-      "template": "basic",
-      "pinned": true,
-      "createdAt": "2026-11-22T...",
-      // 项目级配置（覆盖全局）
-      "gameId": "3.10.0.448891",        // null 表示用全局默认
-      "lastWorldId": "mcdev_test_xxx",
-      "lastModGroupId": null
+      "template": "",                   // blank | item | block
+      "pinned": false,
+      "updatedAt": "2026-11-25T05:29:56Z",
+      "packs": [
+        {
+          "kind": "resource",           // modules[0].type === 'resources' → resource
+          "uuid": "资源包 header.uuid"
+        },
+        {
+          "kind": "behavior",           // modules[0].type === 'data' | 'script' → behavior
+          "uuid": "行为包 header.uuid"
+        }
+      ],
+      "gameId": null,                   // null 表示用全局默认
+      "lastWorldId": "mcdev_test_04664c9dedd8b8a8987f6f3a24000f92"
     }
   ]
 }
 ```
+
+**`packs` 只记录 `kind` 与 `uuid`**：类型由 `manifest.json` 的 `modules[0].type` 判定，uuid 取 `header.uuid`。目录名不入库——注入时按 uuid 反查目录，用户重命名包目录也不会让注册表失配。
+
+**同类包只允许一个**：项目目录下出现两个及以上行为包或两个及以上资源包时，导入直接失败并报出数量与 uuid，不做「挑一个」的静默兜底。`modules[0].type` 不属于 `data`/`script`/`javascript`/`resources`/`resource` 的目录不算包，也不参与计数。
 
 **为什么注册表单独存而不写进项目目录**：项目目录可能是用户从别处拷来的、可能只读、可能被 git 管理。软件状态不该污染用户代码。
 

@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    Data — 界面数据模型
    当前阶段为前端原型：数据来自示例，接口形状与 sidecar 约定一致。
    接入 Rust core 时只替换本文件底部的 load* 函数实现。
@@ -48,8 +48,8 @@ export const PROJECTS = [
     pinned: true,
     updatedAt: '2026-11-21T14:36:00+08:00',
     packs: [
-      { kind: 'behavior', name: 'CrabScript', uuid: '5a2c9c82-4149-4ff4-b72d-27e021360a9b' },
-      { kind: 'resource', name: 'CrabRes', uuid: '8f1a2c74-3c0b-4d61-9a12-6b0d5e21c334' }
+      { kind: 'behavior', uuid: '5a2c9c82-4149-4ff4-b72d-27e021360a9b' },
+      { kind: 'resource', uuid: '8f1a2c74-3c0b-4d61-9a12-6b0d5e21c334' }
     ],
     gameId: '3.10.0.448891',
     lastWorldId: '6fe83f00-7f85-4986-9ac6-409474f75dea'
@@ -64,7 +64,7 @@ export const PROJECTS = [
     pinned: false,
     updatedAt: '2026-11-21T14:40:00+08:00',
     packs: [
-      { kind: 'behavior', name: 'TideScript', uuid: '2b7f9a41-58ce-4b09-8d31-7f4a6c2e9d10' }
+      { kind: 'behavior', uuid: '2b7f9a41-58ce-4b09-8d31-7f4a6c2e9d10' }
     ],
     gameId: null,
     lastWorldId: 'd8cf2389-6156-455f-b85f-238dbae6509d'
@@ -79,8 +79,8 @@ export const PROJECTS = [
     pinned: false,
     updatedAt: '2026-11-14T16:26:00+08:00',
     packs: [
-      { kind: 'behavior', name: 'TreeScript', uuid: 'c4e81b23-96f2-4a70-b5d8-13e7a9f0c845' },
-      { kind: 'resource', name: 'TreeRes', uuid: '7d0f2a85-1b3c-49e6-a742-58c1d9b40f27' }
+      { kind: 'behavior', uuid: 'c4e81b23-96f2-4a70-b5d8-13e7a9f0c845' },
+      { kind: 'resource', uuid: '7d0f2a85-1b3c-49e6-a742-58c1d9b40f27' }
     ],
     gameId: '3.10.0.448891',
     lastWorldId: '085b2ed2-37b4-4050-8cea-220e0305c556'
@@ -95,7 +95,7 @@ export const PROJECTS = [
     pinned: false,
     updatedAt: '2026-11-08T19:12:00+08:00',
     packs: [
-      { kind: 'behavior', name: 'FurnaceScript', uuid: '9a3c5e17-2d48-4f61-8b03-6e2f7a1d5c98' }
+      { kind: 'behavior', uuid: '9a3c5e17-2d48-4f61-8b03-6e2f7a1d5c98' }
     ],
     gameId: null,
     lastWorldId: null
@@ -110,7 +110,7 @@ export const PROJECTS = [
     pinned: false,
     updatedAt: '2026-11-05T10:02:00+08:00',
     packs: [
-      { kind: 'behavior', name: 'EnchantScript', uuid: '1e6b8d34-7c25-4a09-9f81-2b4d6e8a0c73' }
+      { kind: 'behavior', uuid: '1e6b8d34-7c25-4a09-9f81-2b4d6e8a0c73' }
     ],
     gameId: null,
     lastWorldId: null

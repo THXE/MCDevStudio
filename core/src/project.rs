@@ -8,11 +8,15 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// 项目注册表里记录的包引用。
+///
+/// 只保留 `kind` 与 `uuid`：`kind` 由 manifest 的 `modules[0].type` 判定，
+/// `uuid` 是 `header.uuid`。目录名不入库——注入时按 uuid 反查目录，
+/// 目录改名不会让注册表失配。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackRef {
     pub kind: String,
-    pub name: String,
     pub uuid: String,
 }
 
@@ -148,49 +152,39 @@ pub fn new_uuid() -> String {
     )
 }
 
-/// 从 manifest.json 读取包信息：uuid、名称、是否行为包
+/// 从 manifest.json 读取包信息：uuid 与包类型。
 ///
-/// 类型判定必须读 `modules[].type`：行为包声明 `data` / `script`，
-/// 资源包声明 `resources`。**不能靠「有没有 scripts 目录」猜**——
-/// 纯数据驱动的行为包（只有实体、方块定义）没有 scripts 目录。
-fn read_manifest(path: &Path) -> Option<(String, String, bool)> {
+/// 类型判定**只看 `modules[0].type`**：
+/// - `data` / `script` → 行为包
+/// - `resources` / `resource` → 资源包
+/// - 其它 → 不是可注入的包，返回 None
+fn read_manifest(path: &Path) -> Option<(String, String)> {
     let text = fs::read_to_string(path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let header = value.get("header")?;
-    let uuid = header.get("uuid")?.as_str()?.to_string();
-    let name = header
-        .get("name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("pack")
-        .to_string();
+    let uuid = value.get("header")?.get("uuid")?.as_str()?.to_string();
 
-    let mut is_behavior = false;
-    if let Some(modules) = value.get("modules").and_then(|m| m.as_array()) {
-        for module in modules {
-            let kind = module
-                .get("type")
-                .and_then(|t| t.as_str())
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            match kind.as_str() {
-                "data" | "script" | "javascript" => {
-                    is_behavior = true;
-                    break;
-                }
-                "resources" | "client_data" | "skin_pack" => {
-                    is_behavior = false;
-                    break;
-                }
-                _ => continue,
-            }
-        }
-    }
+    let module_type = value
+        .get("modules")?
+        .as_array()?
+        .first()?
+        .get("type")?
+        .as_str()?
+        .to_ascii_lowercase();
 
-    Some((uuid, name, is_behavior))
+    let kind = match module_type.as_str() {
+        "data" | "script" | "javascript" => "behavior",
+        "resources" | "resource" => "resource",
+        _ => return None,
+    };
+
+    Some((kind.to_string(), uuid))
 }
 
-/// 递归查找目录下的所有 manifest.json，识别行为包 / 资源包
-pub fn discover_packs(root: &Path) -> Vec<PackRef> {
+/// 递归查找目录下的行为包与资源包。
+///
+/// **同类包超过一个直接失败**：项目目录约定只放一个行为包与一个资源包，
+/// 多出来的包无法判断该注入哪一个，静默挑一个会让用户以为模组没生效。
+pub fn discover_packs(root: &Path) -> AppResult<Vec<PackRef>> {
     let mut packs = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     let mut visited = 0;
@@ -203,13 +197,8 @@ pub fn discover_packs(root: &Path) -> Vec<PackRef> {
 
         let manifest = dir.join("manifest.json");
         if manifest.is_file() {
-            if let Some((uuid, name, is_behavior)) = read_manifest(&manifest) {
-                let kind = if is_behavior { "behavior" } else { "resource" };
-                packs.push(PackRef {
-                    kind: kind.to_string(),
-                    name,
-                    uuid,
-                });
+            if let Some((kind, uuid)) = read_manifest(&manifest) {
+                packs.push(PackRef { kind, uuid });
             }
             // manifest 所在目录即包根，不再深入
             continue;
@@ -235,7 +224,36 @@ pub fn discover_packs(root: &Path) -> Vec<PackRef> {
         }
     }
 
-    packs
+    let behavior: Vec<&PackRef> = packs.iter().filter(|p| p.kind == "behavior").collect();
+    if behavior.len() > 1 {
+        return Err(AppError::invalid(format!(
+            "项目目录下找到 {} 个行为包，只允许一个：{}",
+            behavior.len(),
+            behavior
+                .iter()
+                .map(|p| p.uuid.as_str())
+                .collect::<Vec<_>>()
+                .join("、")
+        )));
+    }
+
+    let resource: Vec<&PackRef> = packs.iter().filter(|p| p.kind == "resource").collect();
+    if resource.len() > 1 {
+        return Err(AppError::invalid(format!(
+            "项目目录下找到 {} 个资源包，只允许一个：{}",
+            resource.len(),
+            resource
+                .iter()
+                .map(|p| p.uuid.as_str())
+                .collect::<Vec<_>>()
+                .join("、")
+        )));
+    }
+
+    // 固定顺序：资源包在前、行为包在后，保证写盘结果稳定可比对
+    packs.sort_by_key(|p| if p.kind == "resource" { 0 } else { 1 });
+
+    Ok(packs)
 }
 
 /// 扫描一个已有项目目录，生成项目记录
@@ -252,7 +270,7 @@ pub fn inspect_project_dir(dir: &Path, namespace: &str) -> AppResult<Project> {
         .map(|n| n.to_string_lossy().to_string())
         .ok_or_else(|| AppError::invalid("项目目录名无效"))?;
 
-    let packs = discover_packs(dir);
+    let packs = discover_packs(dir)?;
 
     let updated_at = fs::metadata(dir)
         .and_then(|m| m.modified())
@@ -282,7 +300,8 @@ pub fn inspect_project_dir(dir: &Path, namespace: &str) -> AppResult<Project> {
         namespace: namespace.to_string(),
         path: dir.to_string_lossy().to_string(),
         kind: "mod".to_string(),
-        template: ProjectTemplate::Blank.as_str().to_string(),
+        // 导入没有模板概念，留空；只有 project.create 按用户选择填值
+        template: String::new(),
         pinned: false,
         updated_at,
         packs,
@@ -590,5 +609,101 @@ mod tests {
         assert!(validate_namespace("_ok").is_ok());
         assert!(validate_namespace("Bad").is_err());
         assert!(validate_namespace("has space").is_err());
+    }
+
+    /// 写一个只有 manifest.json 的最小包目录
+    fn write_pack(dir: &Path, uuid: &str, module_type: &str) {
+        let _ = fs::create_dir_all(dir);
+        let manifest = serde_json::json!({
+            "format_version": 1,
+            "header": { "name": "p", "uuid": uuid, "version": [1, 0, 0] },
+            "modules": [ { "type": module_type, "uuid": "m", "version": [1, 0, 0] } ]
+        });
+        fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+    }
+
+    /// packs 只记录 kind 与 uuid，kind 由 modules[0].type 判定
+    #[test]
+    fn discover_packs_records_kind_and_uuid_only() {
+        let root = temp_root("packs");
+        write_pack(&root.join("behavior_pack"), "b-uuid", "data");
+        write_pack(&root.join("resource_pack"), "r-uuid", "resources");
+
+        let packs = discover_packs(&root).unwrap();
+        assert_eq!(packs.len(), 2);
+
+        let behavior = packs.iter().find(|p| p.kind == "behavior").unwrap();
+        assert_eq!(behavior.uuid, "b-uuid");
+
+        let resource = packs.iter().find(|p| p.kind == "resource").unwrap();
+        assert_eq!(resource.uuid, "r-uuid");
+
+        // 序列化后不得出现 name 字段
+        let text = serde_json::to_string(&packs).unwrap();
+        assert!(!text.contains("\"name\""), "packs 不应含 name 字段：{}", text);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// script 模块也算行为包；resource 单数写法同样识别
+    #[test]
+    fn discover_packs_accepts_script_and_resource_alias() {
+        let root = temp_root("alias");
+        write_pack(&root.join("bp"), "b-uuid", "script");
+        write_pack(&root.join("rp"), "r-uuid", "resource");
+
+        let packs = discover_packs(&root).unwrap();
+        assert_eq!(packs.iter().filter(|p| p.kind == "behavior").count(), 1);
+        assert_eq!(packs.iter().filter(|p| p.kind == "resource").count(), 1);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 同类包多于一个必须直接失败，不能静默挑一个
+    #[test]
+    fn discover_packs_rejects_duplicate_kind() {
+        let root = temp_root("dup");
+        write_pack(&root.join("bp1"), "b1", "data");
+        write_pack(&root.join("bp2"), "b2", "script");
+
+        let err = discover_packs(&root).unwrap_err();
+        assert!(
+            err.message.contains("2 个行为包"),
+            "错误信息应说明同类包数量，实际：{}",
+            err.message
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 两个资源包同样算冲突
+    #[test]
+    fn discover_packs_rejects_duplicate_resource() {
+        let root = temp_root("dup_res");
+        write_pack(&root.join("rp1"), "r1", "resources");
+        write_pack(&root.join("rp2"), "r2", "resources");
+
+        let err = discover_packs(&root).unwrap_err();
+        assert!(err.message.contains("2 个资源包"), "实际：{}", err.message);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// modules[0].type 不认识时该目录不算包，也不参与同类计数
+    #[test]
+    fn discover_packs_ignores_unknown_module_type() {
+        let root = temp_root("unknown");
+        write_pack(&root.join("behavior_pack"), "b-uuid", "data");
+        write_pack(&root.join("weird"), "w-uuid", "whatever");
+
+        let packs = discover_packs(&root).unwrap();
+        assert_eq!(packs.len(), 1);
+        assert_eq!(packs[0].kind, "behavior");
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
