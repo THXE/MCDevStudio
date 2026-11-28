@@ -363,6 +363,62 @@ pub struct ImportProbe {
     pub packs: Vec<PackRef>,
 }
 
+/// 删除项目的整个磁盘目录。
+///
+/// 与 `project.remove`（只解除登记、不动磁盘）语义完全分开：
+/// 这里会把项目目录连同其中的行为包、资源包、脚本全部删掉。
+///
+/// **四道校验，缺一不可**，避免误删用户其它数据：
+/// 1. 路径必须存在且是目录；
+/// 2. 必须是绝对路径，且不能是盘符根 / 用户目录 / 桌面这类「明显不是项目」的位置；
+/// 3. 该目录必须仍符合项目结构（行为包 + 资源包各一个）——目录被换掉就不再删；
+/// 4. 只有上述全部通过才递归删除。
+pub fn delete_project_dir(dir: &Path) -> AppResult<()> {
+    let canonical = fs::canonicalize(dir)
+        .map_err(|_| AppError::not_found(format!("项目目录不存在：{}", dir.display())))?;
+
+    if !canonical.is_dir() {
+        return Err(AppError::invalid(format!(
+            "目标不是目录：{}",
+            canonical.display()
+        )));
+    }
+
+    // 不能是盘符根（C:\）或只剩一两层的浅目录
+    if canonical.parent().is_none() || canonical.components().count() < 3 {
+        return Err(AppError::invalid(format!(
+            "拒绝删除路径过浅的目录：{}",
+            canonical.display()
+        )));
+    }
+
+    // 不能是用户目录、桌面、文档这类常见根位置
+    if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        let guards = [
+            home.clone(),
+            home.join("Desktop"),
+            home.join("Documents"),
+            home.join("Downloads"),
+        ];
+        for guard in guards {
+            if let Ok(resolved) = fs::canonicalize(&guard) {
+                if resolved == canonical {
+                    return Err(AppError::invalid(format!(
+                        "拒绝删除系统目录：{}",
+                        canonical.display()
+                    )));
+                }
+            }
+        }
+    }
+
+    // 目录必须仍符合项目结构，否则不认为是项目目录
+    discover_packs(&canonical)?;
+
+    fs::remove_dir_all(&canonical)?;
+    Ok(())
+}
+
 /// 预检一个待导入目录：校验它符合项目结构，并推导弹窗的默认值。
 ///
 /// 结构校验由 `discover_packs` 完成：必须识别到**恰好各一个**行为包与资源包，
@@ -1061,5 +1117,64 @@ mod tests {
         assert_eq!(probe.namespace, "thsc", "命名空间应从 <ns>Script 目录推导出来");
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 删除项目：整个目录连同内容一并消失
+    #[test]
+    fn delete_project_dir_removes_tree() {
+        let root = temp_root("delete_ok");
+        let target =
+            scaffold_project(&root, "ToDelete", "待删", "thdel", ProjectTemplate::Blank).unwrap();
+        assert!(target.is_dir());
+
+        delete_project_dir(&target).unwrap();
+
+        assert!(!target.exists(), "删除后目录不应存在");
+        assert!(root.is_dir(), "只应删项目目录，不应波及父目录");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 删除项目：目录结构不符合项目时拒绝删除
+    #[test]
+    fn delete_project_dir_refuses_non_project() {
+        let root = temp_root("delete_bad");
+        let bogus = root.join("NotAProject");
+        let _ = fs::create_dir_all(&bogus);
+        fs::write(bogus.join("random.txt"), "x").unwrap();
+
+        let err = delete_project_dir(&bogus).unwrap_err();
+        assert!(
+            err.message.contains("不符合项目结构") || err.message.contains("没有找到"),
+            "实际：{}",
+            err.message
+        );
+        assert!(bogus.is_dir(), "拒绝删除时目录必须保留");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 删除项目：结构被破坏后拒绝删除，避免删掉不认识的东西
+    #[test]
+    fn delete_project_dir_refuses_when_structure_broken() {
+        let root = temp_root("delete_broken");
+        let target =
+            scaffold_project(&root, "HalfGone", "半残", "thhalf", ProjectTemplate::Blank).unwrap();
+
+        // 破坏结构：删掉资源包 manifest
+        fs::remove_file(target.join("resource_pack").join("manifest.json")).unwrap();
+
+        let err = delete_project_dir(&target).unwrap_err();
+        assert!(err.message.contains("没有找到资源包"), "实际：{}", err.message);
+        assert!(target.is_dir(), "拒绝删除时目录必须保留");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 删除项目：不存在的路径报 NotFound
+    #[test]
+    fn delete_project_dir_missing_path() {
+        let err = delete_project_dir(Path::new("C:\\__mcdev_no_such_project__")).unwrap_err();
+        assert_eq!(err.kind, crate::error::ErrorKind::NotFound);
     }
 }

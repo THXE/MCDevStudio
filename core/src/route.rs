@@ -241,6 +241,25 @@ pub fn route(req: Request) -> AppResult<Value> {
             project::save_registry(&registry)?;
             Ok(json!({ "removed": id }))
         }
+        "project.delete" => {
+            let id = req.str_param("id")?;
+            let mut registry = project::load_registry()?;
+
+            let record = registry
+                .projects
+                .iter()
+                .find(|p| p.id == id)
+                .cloned()
+                .ok_or_else(|| AppError::not_found("项目不存在"))?;
+
+            // 先删磁盘再注销登记：删失败时登记还在，用户能看到项目并重试
+            project::delete_project_dir(&PathBuf::from(&record.path))?;
+
+            registry.projects.retain(|p| p.id != id);
+            project::save_registry(&registry)?;
+
+            Ok(json!({ "deleted": id, "path": record.path }))
+        }
         "project.pin" => {
             let id = req.str_param("id")?;
             let pinned = req

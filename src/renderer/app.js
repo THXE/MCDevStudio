@@ -812,7 +812,7 @@ function initProjectMenu() {
       case 'remove':
         askConfirm({
           title: '从列表移除',
-          body: `「${project.displayName}」将从项目列表移除，磁盘上的文件保持不动。`,
+          body: `「${project.displayName}」将从项目列表移除，磁盘上的目录与文件保持不动，之后仍可通过「导入项目」加回来。`,
           okLabel: '移除',
           onOk: async () => {
             try {
@@ -829,18 +829,19 @@ function initProjectMenu() {
         break;
       case 'delete':
         askConfirm({
-          title: '删除项目（不删磁盘文件）',
-          body: `当前版本不删除磁盘文件：将「${project.displayName}」从项目列表移除，目录及其中文件保持不动。如需彻底删除，请移除后手动删除该目录。`,
-          okLabel: '移除',
-          danger: false,
+          title: '删除项目',
+          body:
+            `将从磁盘永久删除「${project.displayName}」的整个目录：` +
+            `${project.path}。其中的行为包、资源包与脚本会一并删除，无法恢复。`,
+          okLabel: '永久删除',
+          danger: true,
           onOk: async () => {
-            // 内核没有删除文件的 RPC，阶段一只解除登记（与 remove 行为一致）
             try {
-              await api.removeProject(project.id);
+              await api.deleteProject(project.id);
               state.projects = state.projects.filter((node) => node.id !== project.id);
               renderProjects();
               renderHome();
-              toast('项目已从列表移除，磁盘文件未删除');
+              toast(`项目「${project.displayName}」已删除`);
             } catch (error) {
               toast(describeError(error), 'error');
             }

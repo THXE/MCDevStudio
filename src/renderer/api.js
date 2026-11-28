@@ -48,6 +48,7 @@ export const api = {
   importProject: (payload) => call('project.import', payload),
   probeImportProject: (path) => call('project.probe', { path }),
   removeProject: (id) => call('project.remove', { id }),
+  deleteProject: (id) => call('project.delete', { id }),
   pinProject: (id, pinned) => call('project.pin', { id, pinned }),
   updateProject: (payload) => call('project.update', payload),
 
