@@ -354,7 +354,10 @@ export function askConfirm({ title, body, okLabel = '确定', danger = false, on
 
   const okBtn = document.getElementById('cfOk');
   okBtn.textContent = okLabel;
-  okBtn.classList.toggle('danger', danger);
+  // 主按钮只有一种强调层级：普通用 primary，危险操作用同层级的 danger-solid。
+  // 两者互斥，避免 primary 的绿底与 danger 的红字叠在一起。
+  okBtn.classList.toggle('primary', !danger);
+  okBtn.classList.toggle('danger-solid', Boolean(danger));
 
   confirmHandler = onOk || null;
   openOverlay('modal-confirm');

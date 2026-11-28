@@ -93,6 +93,25 @@
   background: var(--danger-soft);
 }
 
+/* 危险操作的确认按钮：与 primary 同层级（实心、白字），只换色相。
+   内联 danger 的低调描边样式，避免 `.primary.danger` 同时命中时绿底红字。 */
+.btn.danger-solid {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-ink);
+  font-weight: var(--w-md);
+}
+
+.btn.danger-solid:hover {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
+}
+
+.btn.danger-solid:active {
+  background: var(--danger-active);
+  border-color: var(--danger-active);
+}
+
 .btn:disabled,
 .btn[aria-disabled="true"] {
   opacity: 0.45;

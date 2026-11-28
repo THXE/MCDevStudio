@@ -33,6 +33,10 @@
   --warn: #9a7021;
   --danger: #a53f2b;
   --danger-soft: rgba(165, 63, 43, 0.09);
+  /* 危险确认按钮的实心底（与 --accent 同层级使用） */
+  --danger-hover: #8f361f;
+  --danger-active: #7d2f1b;
+  --danger-ink: #ffffff;
 
   /* —— 交互底 —— */
   --hover: rgba(32, 29, 25, 0.045);
@@ -115,6 +119,10 @@
   --warn: #c39a55;
   --danger: #d3785f;
   --danger-soft: rgba(211, 120, 95, 0.12);
+  /* 暗色下浅底配深字，与 --accent-ink 的处理一致 */
+  --danger-hover: #e08a72;
+  --danger-active: #c96a52;
+  --danger-ink: #2a1109;
 
   --hover: rgba(245, 240, 232, 0.055);
   --active: rgba(245, 240, 232, 0.09);

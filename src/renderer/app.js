@@ -2519,6 +2519,24 @@ window.MC_TEST = function apply(target) {  switch (target) {
     case 'home':
       goPage('home');
       return 'home';
+    case 'confirm-danger':
+      // 危险操作确认框（实心红按钮），用于核对与 primary 的视觉层级
+      askConfirm({
+        title: '删除项目',
+        body: '将从磁盘永久删除「示例项目」的整个目录：D:\\MCProjects\\Example。其中的行为包、资源包与脚本会一并删除，无法恢复。',
+        okLabel: '永久删除',
+        danger: true,
+        onOk: () => {}
+      });
+      return 'confirm-danger';
+    case 'confirm-plain':
+      askConfirm({
+        title: '从列表移除',
+        body: '「示例项目」将从项目列表移除，磁盘上的目录与文件保持不动，之后仍可通过「导入项目」加回来。',
+        okLabel: '移除',
+        onOk: () => {}
+      });
+      return 'confirm-plain';
     case 'dev':
       goPage('dev');
       return 'dev';
