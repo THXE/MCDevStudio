@@ -180,51 +180,56 @@ fn read_manifest(path: &Path) -> Option<(String, String)> {
     Some((kind.to_string(), uuid))
 }
 
-/// 递归查找目录下的行为包与资源包。
+/// 扫描项目目录，识别行为包与资源包。
 ///
-/// **同类包超过一个直接失败**：项目目录约定只放一个行为包与一个资源包，
-/// 多出来的包无法判断该注入哪一个，静默挑一个会让用户以为模组没生效。
+/// **结构约定**：项目目录下必须直接包含行为包与资源包各一个，形如
+///
+/// ```text
+/// <选择的目录>/
+///   <行为包>/
+///     manifest.json
+///   <资源包>/
+///     manifest.json
+/// ```
+///
+/// 三条硬性要求，缺一条即导入失败：
+/// 1. 包目录必须是**选择目录的一级子目录**，不递归向下找；
+/// 2. 必须识别到**恰好一个行为包**（`modules[0].type` 为 `data` / `script` / `javascript`）；
+/// 3. 必须识别到**恰好一个资源包**（`modules[0].type` 为 `resources` / `resource`）。
+///
+/// 返回顺序固定为资源包在前、行为包在后。
 pub fn discover_packs(root: &Path) -> AppResult<Vec<PackRef>> {
-    let mut packs = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
-    let mut visited = 0;
+    let entries = fs::read_dir(root)?;
 
-    while let Some(dir) = stack.pop() {
-        visited += 1;
-        if visited > 4000 {
-            break; // 防御异常深的目录
+    let mut behavior: Vec<PackRef> = Vec::new();
+    let mut resource: Vec<PackRef> = Vec::new();
+    // 记录一级子目录里带 manifest 但类型不认识的情况，便于给出可排查的报错
+    let mut unknown: Vec<String> = Vec::new();
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
         }
-
-        let manifest = dir.join("manifest.json");
-        if manifest.is_file() {
-            if let Some((kind, uuid)) = read_manifest(&manifest) {
-                packs.push(PackRef { kind, uuid });
-            }
-            // manifest 所在目录即包根，不再深入
+        let manifest = path.join("manifest.json");
+        if !manifest.is_file() {
             continue;
         }
 
-        let Ok(entries) = fs::read_dir(&dir) else {
+        let dir_name = entry.file_name().to_string_lossy().to_string();
+        let Some((kind, uuid)) = read_manifest(&manifest) else {
+            unknown.push(dir_name);
             continue;
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            // 跳过明显无关的目录
-            if matches!(
-                name.as_str(),
-                "node_modules" | ".git" | "target" | "build" | "dist" | ".idea" | ".vscode"
-            ) {
-                continue;
-            }
-            stack.push(path);
+
+        let pack = PackRef { kind, uuid };
+        if pack.kind == "behavior" {
+            behavior.push(pack);
+        } else {
+            resource.push(pack);
         }
     }
 
-    let behavior: Vec<&PackRef> = packs.iter().filter(|p| p.kind == "behavior").collect();
     if behavior.len() > 1 {
         return Err(AppError::invalid(format!(
             "项目目录下找到 {} 个行为包，只允许一个：{}",
@@ -236,8 +241,6 @@ pub fn discover_packs(root: &Path) -> AppResult<Vec<PackRef>> {
                 .join("、")
         )));
     }
-
-    let resource: Vec<&PackRef> = packs.iter().filter(|p| p.kind == "resource").collect();
     if resource.len() > 1 {
         return Err(AppError::invalid(format!(
             "项目目录下找到 {} 个资源包，只允许一个：{}",
@@ -250,10 +253,30 @@ pub fn discover_packs(root: &Path) -> AppResult<Vec<PackRef>> {
         )));
     }
 
-    // 固定顺序：资源包在前、行为包在后，保证写盘结果稳定可比对
-    packs.sort_by_key(|p| if p.kind == "resource" { 0 } else { 1 });
+    // 未知类型优先报：它通常意味着用户选错了目录，比「缺包」更贴近根因
+    if !unknown.is_empty() {
+        return Err(AppError::invalid(format!(
+            "以下目录的 manifest.json 无法判定包类型：{}",
+            unknown.join("、")
+        )));
+    }
 
-    Ok(packs)
+    if behavior.is_empty() {
+        return Err(AppError::invalid(match resource.is_empty() {
+            true => "该目录不符合项目结构：需要直接包含行为包与资源包各一个（各自含 manifest.json）"
+                .to_string(),
+            false => "该目录下没有找到行为包（manifest.json 的 modules[0].type 需为 data 或 script）"
+                .to_string(),
+        }));
+    }
+    if resource.is_empty() {
+        return Err(AppError::invalid(
+            "该目录下没有找到资源包（manifest.json 的 modules[0].type 需为 resources）",
+        ));
+    }
+
+    // 资源包在前、行为包在后
+    Ok(vec![resource.remove(0), behavior.remove(0)])
 }
 
 /// 扫描一个已有项目目录，生成项目记录。
@@ -277,12 +300,8 @@ pub fn inspect_project_dir(
         .map(|n| n.to_string_lossy().to_string())
         .ok_or_else(|| AppError::invalid("项目目录名无效"))?;
 
+    // discover_packs 已保证行为包与资源包各恰好一个，缺任何一项都会在此之前报错
     let packs = discover_packs(dir)?;
-    if packs.is_empty() {
-        return Err(AppError::invalid(
-            "该目录下没有找到可导入的包（需要含 manifest.json 的行为包或资源包）",
-        ));
-    }
 
     let display_name = if display_name.trim().is_empty() {
         folder_name.clone()
@@ -344,10 +363,10 @@ pub struct ImportProbe {
     pub packs: Vec<PackRef>,
 }
 
-/// 预检一个待导入目录：校验它确实是项目目录，并推导弹窗的默认值。
+/// 预检一个待导入目录：校验它符合项目结构，并推导弹窗的默认值。
 ///
-/// **必须含至少一个包**：目录里找不到任何带 manifest 的行为包/资源包时直接报错，
-/// 否则导入后会得到一个空壳项目，测试时没有任何模组被注入。
+/// 结构校验由 `discover_packs` 完成：必须识别到**恰好各一个**行为包与资源包，
+/// 否则直接报错。这里不再重复判断，避免两处口径分叉。
 pub fn probe_import_dir(dir: &Path) -> AppResult<ImportProbe> {
     if !dir.is_dir() {
         return Err(AppError::not_found(format!(
@@ -362,14 +381,12 @@ pub fn probe_import_dir(dir: &Path) -> AppResult<ImportProbe> {
         .ok_or_else(|| AppError::invalid("目录名无效"))?;
 
     let packs = discover_packs(dir)?;
-    if packs.is_empty() {
-        return Err(AppError::invalid(
-            "该目录下没有找到可导入的包（需要含 manifest.json 的行为包或资源包）",
-        ));
-    }
 
-    // 作品名与命名空间优先从行为包的 manifest 取
-    let behavior_uuid = packs.iter().find(|p| p.kind == "behavior").map(|p| p.uuid.clone());
+    // 作品名与命名空间取自行为包的 manifest
+    let behavior_uuid = packs
+        .iter()
+        .find(|p| p.kind == "behavior")
+        .map(|p| p.uuid.clone());
     let mut display_name = folder_name.clone();
     let mut namespace = String::new();
 
@@ -835,6 +852,7 @@ mod tests {
         let root = temp_root("dup");
         write_pack(&root.join("bp1"), "b1", "data");
         write_pack(&root.join("bp2"), "b2", "script");
+        write_pack(&root.join("rp"), "r1", "resources");
 
         let err = discover_packs(&root).unwrap_err();
         assert!(
@@ -850,6 +868,7 @@ mod tests {
     #[test]
     fn discover_packs_rejects_duplicate_resource() {
         let root = temp_root("dup_res");
+        write_pack(&root.join("bp"), "b1", "data");
         write_pack(&root.join("rp1"), "r1", "resources");
         write_pack(&root.join("rp2"), "r2", "resources");
 
@@ -859,16 +878,86 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// modules[0].type 不认识时该目录不算包，也不参与同类计数
+    /// 缺资源包 → 失败并指出缺的是资源包
     #[test]
-    fn discover_packs_ignores_unknown_module_type() {
+    fn discover_packs_requires_resource_pack() {
+        let root = temp_root("only_bp");
+        write_pack(&root.join("behavior_pack"), "b-uuid", "data");
+
+        let err = discover_packs(&root).unwrap_err();
+        assert!(
+            err.message.contains("没有找到资源包"),
+            "实际：{}",
+            err.message
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 缺行为包 → 失败并指出缺的是行为包
+    #[test]
+    fn discover_packs_requires_behavior_pack() {
+        let root = temp_root("only_rp");
+        write_pack(&root.join("resource_pack"), "r-uuid", "resources");
+
+        let err = discover_packs(&root).unwrap_err();
+        assert!(
+            err.message.contains("没有找到行为包"),
+            "实际：{}",
+            err.message
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 两个包都没有 → 报结构不符
+    #[test]
+    fn discover_packs_rejects_dir_without_any_pack() {
+        let root = temp_root("no_pack");
+        let _ = fs::create_dir_all(root.join("empty"));
+
+        let err = discover_packs(&root.join("empty")).unwrap_err();
+        assert!(
+            err.message.contains("不符合项目结构"),
+            "实际：{}",
+            err.message
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// modules[0].type 不认识时该目录不算包，最终因缺包失败
+    #[test]
+    fn discover_packs_rejects_unknown_module_type() {
         let root = temp_root("unknown");
         write_pack(&root.join("behavior_pack"), "b-uuid", "data");
         write_pack(&root.join("weird"), "w-uuid", "whatever");
 
+        let err = discover_packs(&root).unwrap_err();
+        assert!(
+            err.message.contains("无法判定包类型"),
+            "实际：{}",
+            err.message
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// **只认一级子目录**：嵌套更深的包目录不算，必须直接放在选择目录下
+    #[test]
+    fn discover_packs_does_not_recurse() {
+        let root = temp_root("nested");
+        // 正确结构
+        write_pack(&root.join("behavior_pack"), "b-uuid", "data");
+        write_pack(&root.join("resource_pack"), "r-uuid", "resources");
+        // 深层再放一对，不应被识别
+        write_pack(&root.join("sub").join("behavior_pack"), "b2", "data");
+        write_pack(&root.join("sub").join("resource_pack"), "r2", "resources");
+
         let packs = discover_packs(&root).unwrap();
-        assert_eq!(packs.len(), 1);
-        assert_eq!(packs[0].kind, "behavior");
+        assert_eq!(packs.len(), 2, "只应识别一级子目录里的两个包");
+        assert_eq!(packs[0].kind, "resource");
+        assert_eq!(packs[1].kind, "behavior");
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -897,7 +986,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// 预检：目录里没有可导入的包时直接失败，不能返回空壳
+    /// 预检：目录里没有包时直接失败，不能返回空壳
     #[test]
     fn probe_rejects_dir_without_packs() {
         let root = temp_root("probe_empty");
@@ -905,7 +994,25 @@ mod tests {
 
         let err = probe_import_dir(&root.join("empty")).unwrap_err();
         assert!(
-            err.message.contains("没有找到可导入的包"),
+            err.message.contains("不符合项目结构"),
+            "实际：{}",
+            err.message
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 预检：只有行为包、缺资源包时失败
+    #[test]
+    fn probe_requires_both_packs() {
+        let root = temp_root("probe_only_bp");
+        let project_dir = root.join("OnlyBp");
+        let _ = fs::create_dir_all(&project_dir);
+        write_pack(&project_dir.join("behavior_pack"), "b-uuid", "data");
+
+        let err = probe_import_dir(&project_dir).unwrap_err();
+        assert!(
+            err.message.contains("没有找到资源包"),
             "实际：{}",
             err.message
         );
@@ -927,6 +1034,7 @@ mod tests {
         let project_dir = root.join("MyMod");
         let _ = fs::create_dir_all(&project_dir);
         write_pack(&project_dir.join("behavior_pack"), "b-uuid", "data");
+        write_pack(&project_dir.join("resource_pack"), "r-uuid", "resources");
 
         let record = inspect_project_dir(&project_dir, "", "").unwrap();
         assert_eq!(record.display_name, "MyMod");
@@ -934,6 +1042,23 @@ mod tests {
         let record2 = inspect_project_dir(&project_dir, "thx", "自定义名").unwrap();
         assert_eq!(record2.display_name, "自定义名");
         assert_eq!(record2.namespace, "thx");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// **脚手架生成的项目必须能通过导入预检**，否则自己建的项目导不回来
+    #[test]
+    fn scaffold_output_passes_import_probe() {
+        let root = temp_root("scaffold_probe");
+        let target =
+            scaffold_project(&root, "SelfCheck", "自检", "thsc", ProjectTemplate::Blank).unwrap();
+
+        let probe = probe_import_dir(&target).unwrap();
+        assert_eq!(probe.folder_name, "SelfCheck");
+        assert_eq!(probe.packs.len(), 2, "脚手架必须产出行为包与资源包各一个");
+        assert!(probe.packs.iter().any(|p| p.kind == "behavior"));
+        assert!(probe.packs.iter().any(|p| p.kind == "resource"));
+        assert_eq!(probe.namespace, "thsc", "命名空间应从 <ns>Script 目录推导出来");
 
         let _ = fs::remove_dir_all(&root);
     }

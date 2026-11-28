@@ -479,6 +479,11 @@
   color: var(--text-2);
 }
 
+/* 导入预检：缺少某一类包时标红提示 */
+.subrow.missing {
+  color: var(--danger);
+}
+
 .subrow-trail {
   margin-left: auto;
   display: flex;

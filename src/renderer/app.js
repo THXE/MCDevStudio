@@ -601,7 +601,12 @@ function resetImportProject() {
 
   const host = $('#ipResult');
   host.innerHTML = '';
-  host.append(el('div', { class: 'subform-empty', text: '选择目录后自动识别包与项目名称' }));
+  host.append(
+    el('div', {
+      class: 'subform-empty',
+      text: '选择目录后自动识别行为包与资源包'
+    })
+  );
 
   const button = $('#btnDoImportProject');
   button.setAttribute('aria-disabled', 'true');
@@ -610,12 +615,13 @@ function resetImportProject() {
 /**
  * 选择目录并预检。
  *
- * 预检在内核侧完成：目录里没有可导入的包会直接报错，
- * 并在同一步拦下「已在列表中」的目录，避免用户填完表单才失败。
+ * 预检在内核侧完成，校验的是**项目结构**：选择目录下必须直接包含
+ * 行为包与资源包各一个。结构不符、包重复、已在列表中都会当场报错，
+ * 不会等用户填完表单才失败。
  */
 async function pickImportProjectDir() {
   const picked = await window.mcdev?.dialog.selectDirectory({
-    title: '选择项目目录（需包含 manifest.json）'
+    title: '选择项目目录（需含行为包与资源包）'
   });
   if (!picked) return;
 
@@ -635,39 +641,40 @@ async function pickImportProjectDir() {
     $('#ipNs').value = probe.namespace;
 
     renderImportResult(probe);
-
-    if (probe.packs.length > 0) {
-      $('#btnDoImportProject').removeAttribute('aria-disabled');
-    }
+    $('#btnDoImportProject').removeAttribute('aria-disabled');
   } catch (error) {
     $('#ipName').value = '';
     $('#ipTitleInput').value = '';
     $('#ipNs').value = '';
 
-    const host = $('#ipResult');
-    host.innerHTML = '';
-    host.append(el('div', { class: 'subform-empty', text: '未识别到可导入的包' }));
-
+    displayImportProbeFailure();
     setFieldInvalid($('#ipPathField'), true);
     toast(describeError(error), 'error');
   }
 }
 
-/** 把预检到的包列出来 */
+/** 预检失败时把两项都标成未识别，配合字段错误提示 */
+function displayImportProbeFailure() {
+  renderImportResult({ packs: [] });
+}
+
+/** 把预检到的包按「行为包 / 资源包」两项固定列出，缺一项就标红 */
 function renderImportResult(probe) {
   const host = $('#ipResult');
   host.innerHTML = '';
 
-  if (probe.packs.length === 0) {
-    host.append(el('div', { class: 'subform-empty', text: '未识别到可导入的包' }));
-    return;
-  }
+  const kinds = ['behavior', 'resource'];
+  const labels = { behavior: '行为包', resource: '资源包' };
 
-  probe.packs.forEach((pack) => {
+  kinds.forEach((kind) => {
+    const pack = probe.packs.find((item) => item.kind === kind);
     host.append(
-      el('div', { class: 'subrow' }, [
-        el('span', { class: 'truncate', text: pack.kind === 'behavior' ? '行为包' : '资源包' }),
-        el('span', { class: 'subrow-keep', text: pack.uuid })
+      el('div', { class: 'subrow' + (pack ? '' : ' missing') }, [
+        el('span', { class: 'truncate', text: labels[kind] }),
+        el('span', {
+          class: 'subrow-keep',
+          text: pack ? pack.uuid : '未识别到'
+        })
       ])
     );
   });
