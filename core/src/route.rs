@@ -179,8 +179,7 @@ pub fn route(req: Request) -> AppResult<Value> {
                 template,
             )?;
 
-            let mut record = project::inspect_project_dir(&target, &namespace)?;
-            record.display_name = display_name;
+            let mut record = project::inspect_project_dir(&target, &namespace, &display_name)?;
             record.kind = kind;
             record.template = template.as_str().to_string();
 
@@ -190,12 +189,34 @@ pub fn route(req: Request) -> AppResult<Value> {
 
             Ok(serde_json::to_value(record)?)
         }
+        "project.probe" => {
+            let path = req.str_param("path")?;
+            let probe = project::probe_import_dir(&PathBuf::from(&path))?;
+
+            // 已在列表里的目录直接在这一步拦下，避免用户填完表才失败
+            let registry = project::load_registry()?;
+            if registry
+                .projects
+                .iter()
+                .any(|p| p.path.eq_ignore_ascii_case(&probe.path))
+            {
+                return Err(AppError::conflict("该项目已在列表中"));
+            }
+
+            Ok(serde_json::to_value(probe)?)
+        }
         "project.import" => {
             let path = req.str_param("path")?;
             let namespace = req.opt_str("namespace").unwrap_or_default();
+            let display_name = req.opt_str("displayName").unwrap_or_default();
             let dir = PathBuf::from(&path);
 
-            let record = project::inspect_project_dir(&dir, &namespace)?;
+            // 弹窗里命名空间可留空（表示未设），非空时必须合法
+            if !namespace.is_empty() {
+                project::validate_namespace(&namespace)?;
+            }
+
+            let record = project::inspect_project_dir(&dir, &namespace, &display_name)?;
 
             let mut registry = project::load_registry()?;
             if registry

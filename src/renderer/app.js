@@ -579,24 +579,128 @@ function initDevPage() {
     renderProjects();
   });
 
-  $('#btnImportProject').addEventListener('click', importProjectFromDialog);
+  $('#btnImportProject').addEventListener('click', () => {
+    resetImportProject();
+    openOverlay('modal-importproject');
+  });
+}
+
+/* ---------- 导入项目 ---------- */
+
+/** 预检结果；null 表示还没选目录或目录无效 */
+let importProbe = null;
+
+function resetImportProject() {
+  importProbe = null;
+  $('#ipPath').value = '';
+  $('#ipName').value = '';
+  $('#ipTitleInput').value = '';
+  $('#ipNs').value = '';
+  setFieldInvalid($('#ipPathField'), false);
+  setFieldInvalid($('#ipNsField'), false);
+
+  const host = $('#ipResult');
+  host.innerHTML = '';
+  host.append(el('div', { class: 'subform-empty', text: '选择目录后自动识别包与项目名称' }));
+
+  const button = $('#btnDoImportProject');
+  button.setAttribute('aria-disabled', 'true');
 }
 
 /**
- * 导入已有项目目录。
+ * 选择目录并预检。
  *
- * 目录可以是项目根（下含 behavior_pack / resource_pack），也可以是单个包目录；
- * 内核会递归找 manifest.json 判定包类型。命名空间导入时留空，
- * 由用户在「项目配置」里补填——它只影响新建物品/方块的前缀，不影响导入本身。
+ * 预检在内核侧完成：目录里没有可导入的包会直接报错，
+ * 并在同一步拦下「已在列表中」的目录，避免用户填完表单才失败。
  */
-async function importProjectFromDialog() {
-  const path = await window.mcdev?.dialog.selectDirectory({
+async function pickImportProjectDir() {
+  const picked = await window.mcdev?.dialog.selectDirectory({
     title: '选择项目目录（需包含 manifest.json）'
   });
-  if (!path) return;
+  if (!picked) return;
+
+  $('#ipPath').value = picked;
+  setFieldInvalid($('#ipPathField'), false);
+  setFieldInvalid($('#ipNsField'), false);
+  importProbe = null;
+  $('#btnDoImportProject').setAttribute('aria-disabled', 'true');
 
   try {
-    const record = await api.importProject(path, '');
+    const probe = await api.probeImportProject(picked);
+    importProbe = probe;
+
+    // 项目名称由目录名推导，不可改
+    $('#ipName').value = probe.folderName;
+    $('#ipTitleInput').value = probe.displayName;
+    $('#ipNs').value = probe.namespace;
+
+    renderImportResult(probe);
+
+    if (probe.packs.length > 0) {
+      $('#btnDoImportProject').removeAttribute('aria-disabled');
+    }
+  } catch (error) {
+    $('#ipName').value = '';
+    $('#ipTitleInput').value = '';
+    $('#ipNs').value = '';
+
+    const host = $('#ipResult');
+    host.innerHTML = '';
+    host.append(el('div', { class: 'subform-empty', text: '未识别到可导入的包' }));
+
+    setFieldInvalid($('#ipPathField'), true);
+    toast(describeError(error), 'error');
+  }
+}
+
+/** 把预检到的包列出来 */
+function renderImportResult(probe) {
+  const host = $('#ipResult');
+  host.innerHTML = '';
+
+  if (probe.packs.length === 0) {
+    host.append(el('div', { class: 'subform-empty', text: '未识别到可导入的包' }));
+    return;
+  }
+
+  probe.packs.forEach((pack) => {
+    host.append(
+      el('div', { class: 'subrow' }, [
+        el('span', { class: 'truncate', text: pack.kind === 'behavior' ? '行为包' : '资源包' }),
+        el('span', { class: 'subrow-keep', text: pack.uuid })
+      ])
+    );
+  });
+}
+
+async function doImportProject() {
+  if (!importProbe) return;
+
+  const namespace = $('#ipNs').value.trim();
+  const displayName = $('#ipTitleInput').value.trim();
+
+  if (namespace !== '' && !NS_RULE.test(namespace)) {
+    setFieldInvalid($('#ipNsField'), true);
+    toast('命名空间仅允许小写字母、数字与下划线，且不能以数字开头', 'error');
+    return;
+  }
+  setFieldInvalid($('#ipNsField'), false);
+
+  if (!displayName) {
+    toast('请填写作品名称', 'error');
+    $('#ipTitleInput').focus();
+    return;
+  }
+
+  const button = $('#btnDoImportProject');
+  button.setAttribute('aria-disabled', 'true');
+
+  try {
+    const record = await api.importProject({
+      path: importProbe.path,
+      namespace,
+      displayName
+    });
 
     state.projects.unshift({
       id: record.id,
@@ -613,19 +717,22 @@ async function importProjectFromDialog() {
       lastWorldId: record.lastWorldId || null
     });
 
-    // goPage('dev') 内部会调用 renderProjects()
+    closeOverlay('modal-importproject');
     renderHome();
     goPage('dev');
 
     const packCount = (record.packs || []).length;
-    toast(
-      packCount > 0
-        ? `已导入项目「${record.displayName}」，识别到 ${packCount} 个包`
-        : `已导入项目「${record.displayName}」，未识别到包`
-    );
+    toast(`已导入项目「${record.displayName}」，识别到 ${packCount} 个包`);
   } catch (error) {
     toast(describeError(error), 'error');
+  } finally {
+    button.removeAttribute('aria-disabled');
   }
+}
+
+function initImportProjectModal() {
+  $('#btnPickImportProject').addEventListener('click', pickImportProjectDir);
+  $('#btnDoImportProject').addEventListener('click', doImportProject);
 }
 
 /* ---------- 项目右键菜单 ---------- */
@@ -2247,6 +2354,7 @@ function boot() {
   initLoginModal();
   initConfigModal();
   initNewProjectModal();
+  initImportProjectModal();
   initSettings();
   initGlobalEvents();
   initTooltips();
@@ -2402,6 +2510,11 @@ window.MC_TEST = function apply(target) {  switch (target) {
       goPage('dev');
       openOverlay('modal-newproject');
       return 'modal-newproject';
+    case 'modal-importproject':
+      goPage('dev');
+      resetImportProject();
+      openOverlay('modal-importproject');
+      return 'modal-importproject';
     case 'modal-test':
       openTest(state.projects[0].id);
       return 'modal-test';

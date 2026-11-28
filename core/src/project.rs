@@ -256,8 +256,15 @@ pub fn discover_packs(root: &Path) -> AppResult<Vec<PackRef>> {
     Ok(packs)
 }
 
-/// 扫描一个已有项目目录，生成项目记录
-pub fn inspect_project_dir(dir: &Path, namespace: &str) -> AppResult<Project> {
+/// 扫描一个已有项目目录，生成项目记录。
+///
+/// `namespace` 与 `display_name` 由导入弹窗传入，空值表示沿用推导值：
+/// 命名空间留空即未设，作品名留空则用目录名。
+pub fn inspect_project_dir(
+    dir: &Path,
+    namespace: &str,
+    display_name: &str,
+) -> AppResult<Project> {
     if !dir.is_dir() {
         return Err(AppError::not_found(format!(
             "项目目录不存在：{}",
@@ -271,6 +278,17 @@ pub fn inspect_project_dir(dir: &Path, namespace: &str) -> AppResult<Project> {
         .ok_or_else(|| AppError::invalid("项目目录名无效"))?;
 
     let packs = discover_packs(dir)?;
+    if packs.is_empty() {
+        return Err(AppError::invalid(
+            "该目录下没有找到可导入的包（需要含 manifest.json 的行为包或资源包）",
+        ));
+    }
+
+    let display_name = if display_name.trim().is_empty() {
+        folder_name.clone()
+    } else {
+        display_name.trim().to_string()
+    };
 
     let updated_at = fs::metadata(dir)
         .and_then(|m| m.modified())
@@ -295,7 +313,7 @@ pub fn inspect_project_dir(dir: &Path, namespace: &str) -> AppResult<Project> {
 
     Ok(Project {
         id: new_uuid(),
-        display_name: folder_name.clone(),
+        display_name,
         folder_name,
         namespace: namespace.to_string(),
         path: dir.to_string_lossy().to_string(),
@@ -308,6 +326,154 @@ pub fn inspect_project_dir(dir: &Path, namespace: &str) -> AppResult<Project> {
         game_id: None,
         last_world_id: None,
     })
+}
+
+/// 导入前的预检结果：给弹窗填默认值用，不落盘。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProbe {
+    /// 用户选中的目录绝对路径
+    pub path: String,
+    /// 推导出的项目名称（磁盘目录名）
+    pub folder_name: String,
+    /// 推导出的作品名称（行为包 manifest 的 header.name，取不到时退回目录名）
+    pub display_name: String,
+    /// 命名空间候选（行为包脚本目录名去掉 Script 后缀，取不到时为空白）
+    pub namespace: String,
+    /// 识别到的包
+    pub packs: Vec<PackRef>,
+}
+
+/// 预检一个待导入目录：校验它确实是项目目录，并推导弹窗的默认值。
+///
+/// **必须含至少一个包**：目录里找不到任何带 manifest 的行为包/资源包时直接报错，
+/// 否则导入后会得到一个空壳项目，测试时没有任何模组被注入。
+pub fn probe_import_dir(dir: &Path) -> AppResult<ImportProbe> {
+    if !dir.is_dir() {
+        return Err(AppError::not_found(format!(
+            "目录不存在：{}",
+            dir.display()
+        )));
+    }
+
+    let folder_name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .ok_or_else(|| AppError::invalid("目录名无效"))?;
+
+    let packs = discover_packs(dir)?;
+    if packs.is_empty() {
+        return Err(AppError::invalid(
+            "该目录下没有找到可导入的包（需要含 manifest.json 的行为包或资源包）",
+        ));
+    }
+
+    // 作品名与命名空间优先从行为包的 manifest 取
+    let behavior_uuid = packs.iter().find(|p| p.kind == "behavior").map(|p| p.uuid.clone());
+    let mut display_name = folder_name.clone();
+    let mut namespace = String::new();
+
+    if let Some(uuid) = behavior_uuid {
+        if let Some(manifest_path) = find_manifest_by_uuid(dir, &uuid) {
+            if let Some((name, ns)) = read_import_hints(&manifest_path) {
+                if !name.is_empty() {
+                    display_name = name;
+                }
+                namespace = ns;
+            }
+        }
+    }
+
+    Ok(ImportProbe {
+        path: dir.to_string_lossy().to_string(),
+        folder_name,
+        display_name,
+        namespace,
+        packs,
+    })
+}
+
+/// 读 manifest 里对导入弹窗有用的两个值：header.name 与脚本目录推导的命名空间
+fn read_import_hints(manifest: &Path) -> Option<(String, String)> {
+    let text = fs::read_to_string(manifest).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+
+    let name = value
+        .get("header")?
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+
+    // 命名空间来自包根下的 <ns>Script 目录名
+    let pack_root = manifest.parent()?;
+    let mut namespace = String::new();
+    if let Ok(entries) = fs::read_dir(pack_root) {
+        for entry in entries.flatten() {
+            if !entry.path().is_dir() {
+                continue;
+            }
+            let dir_name = entry.file_name().to_string_lossy().to_string();
+            if let Some(stem) = dir_name.strip_suffix("Script") {
+                if !stem.is_empty() && validate_namespace(stem).is_ok() {
+                    namespace = stem.to_string();
+                    break;
+                }
+            }
+        }
+    }
+
+    Some((name, namespace))
+}
+
+/// 在目录里找某个 uuid 对应的 manifest 路径
+fn find_manifest_by_uuid(root: &Path, uuid: &str) -> Option<PathBuf> {
+    let mut stack = vec![root.to_path_buf()];
+    let mut visited = 0;
+
+    while let Some(dir) = stack.pop() {
+        visited += 1;
+        if visited > 4000 {
+            break;
+        }
+
+        let manifest = dir.join("manifest.json");
+        if manifest.is_file() {
+            if let Ok(text) = fs::read_to_string(&manifest) {
+                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+                    let header_uuid = value
+                        .get("header")
+                        .and_then(|h| h.get("uuid"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default();
+                    if header_uuid.eq_ignore_ascii_case(uuid) {
+                        return Some(manifest);
+                    }
+                }
+            }
+            continue;
+        }
+
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if matches!(
+                name.as_str(),
+                "node_modules" | ".git" | "target" | "build" | "dist" | ".idea" | ".vscode"
+            ) {
+                continue;
+            }
+            stack.push(path);
+        }
+    }
+
+    None
 }
 
 /// 项目骨架的模板类型。PRD 5.2 的「模板」下拉对应这里。
@@ -703,6 +869,71 @@ mod tests {
         let packs = discover_packs(&root).unwrap();
         assert_eq!(packs.len(), 1);
         assert_eq!(packs[0].kind, "behavior");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 预检成功：作品名取自行为包 header.name，项目名取自目录名
+    #[test]
+    fn probe_derives_display_and_folder_name() {
+        let root = temp_root("probe_ok");
+        let project_dir = root.join("opp");
+        let _ = fs::create_dir_all(&project_dir);
+        write_pack(&project_dir.join("behavior_pack"), "b-uuid", "data");
+        write_pack(&project_dir.join("resource_pack"), "r-uuid", "resources");
+
+        // 给行为包 manifest 补一个具体 name
+        let manifest = project_dir.join("behavior_pack").join("manifest.json");
+        let mut value: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&manifest).unwrap()).unwrap();
+        value["header"]["name"] = serde_json::json!("暮色森林");
+        fs::write(&manifest, serde_json::to_string(&value).unwrap()).unwrap();
+
+        let probe = probe_import_dir(&project_dir).unwrap();
+        assert_eq!(probe.display_name, "暮色森林", "作品名应取自行为包 header.name");
+        assert_eq!(probe.folder_name, "opp", "项目名应取自磁盘目录名");
+        assert_eq!(probe.packs.len(), 2);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 预检：目录里没有可导入的包时直接失败，不能返回空壳
+    #[test]
+    fn probe_rejects_dir_without_packs() {
+        let root = temp_root("probe_empty");
+        let _ = fs::create_dir_all(root.join("empty"));
+
+        let err = probe_import_dir(&root.join("empty")).unwrap_err();
+        assert!(
+            err.message.contains("没有找到可导入的包"),
+            "实际：{}",
+            err.message
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 预检：不存在的目录报 NotFound
+    #[test]
+    fn probe_rejects_missing_dir() {
+        let err = probe_import_dir(Path::new("C:\\__mcdev_no_such_dir__")).unwrap_err();
+        assert_eq!(err.kind, crate::error::ErrorKind::NotFound);
+    }
+
+    /// 导入时 display_name 传空则退回目录名
+    #[test]
+    fn inspect_falls_back_to_folder_name() {
+        let root = temp_root("inspect_name");
+        let project_dir = root.join("MyMod");
+        let _ = fs::create_dir_all(&project_dir);
+        write_pack(&project_dir.join("behavior_pack"), "b-uuid", "data");
+
+        let record = inspect_project_dir(&project_dir, "", "").unwrap();
+        assert_eq!(record.display_name, "MyMod");
+
+        let record2 = inspect_project_dir(&project_dir, "thx", "自定义名").unwrap();
+        assert_eq!(record2.display_name, "自定义名");
+        assert_eq!(record2.namespace, "thx");
 
         let _ = fs::remove_dir_all(&root);
     }

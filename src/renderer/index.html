@@ -599,6 +599,67 @@
   </div>
 </div>
 
+<!-- ================= 导入项目 ================= -->
+<div class="overlay" id="modal-importproject" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ipTitle">
+    <div class="modal-head">
+      <h2 id="ipTitle">导入项目</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+
+    <div class="modal-body">
+      <div class="field" id="ipPathField">
+        <label class="field-label" for="ipPath">
+          项目目录
+          <button type="button" class="hint" data-tip="选择包含 manifest.json 的项目根目录" aria-label="选择包含 manifest.json 的项目根目录"><svg><use href="#i-info" /></svg></button>
+        </label>
+        <div class="path-picker">
+          <input class="input" id="ipPath" readonly placeholder="选择包含 manifest.json 的项目目录" />
+          <button class="btn" id="btnPickImportProject">选择</button>
+        </div>
+        <div class="field-error" id="ipPathError">该目录下没有可导入的包</div>
+      </div>
+
+      <div class="field">
+        <label class="field-label">识别结果</label>
+        <div class="subform" id="ipResult">
+          <div class="subform-empty">选择目录后自动识别包与项目名称</div>
+        </div>
+      </div>
+
+      <div class="field" id="ipTitleField">
+        <label class="field-label" for="ipTitleInput">
+          作品名称
+          <button type="button" class="hint" data-tip="编辑器内显示的名称，可修改" aria-label="编辑器内显示的名称，可修改"><svg><use href="#i-info" /></svg></button>
+        </label>
+        <input class="input" id="ipTitleInput" placeholder="选择目录后自动填入" />
+      </div>
+
+      <div class="field" id="ipNameField">
+        <label class="field-label" for="ipName">
+          项目名称
+          <button type="button" class="hint" data-tip="由目录名推导，不可修改" aria-label="由目录名推导，不可修改"><svg><use href="#i-info" /></svg></button>
+        </label>
+        <input class="input" id="ipName" readonly placeholder="选择目录后自动填入" />
+      </div>
+
+      <div class="field" id="ipNsField">
+        <label class="field-label" for="ipNs">
+          命名空间
+          <button type="button" class="hint" data-tip="新建物品、实体、方块的前缀；可留空，之后在项目配置里补填" aria-label="新建物品、实体、方块的前缀；可留空，之后在项目配置里补填"><svg><use href="#i-info" /></svg></button>
+        </label>
+        <input class="input" id="ipNs" placeholder="可留空" />
+        <div class="field-error">仅允许小写字母、数字与下划线，且不能以数字开头</div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" id="btnDoImportProject" aria-disabled="true">导入</button>
+    </div>
+  </div>
+</div>
+
 <!-- ================= 开发测试 ================= -->
 <div class="overlay" id="modal-test" hidden>
   <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="mtTitle">

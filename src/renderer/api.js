@@ -45,7 +45,8 @@ export const api = {
   // ── 项目 ──
   listProjects: () => call('project.list'),
   createProject: (payload) => call('project.create', payload),
-  importProject: (path, namespace) => call('project.import', { path, namespace }),
+  importProject: (payload) => call('project.import', payload),
+  probeImportProject: (path) => call('project.probe', { path }),
   removeProject: (id) => call('project.remove', { id }),
   pinProject: (id, pinned) => call('project.pin', { id, pinned }),
   updateProject: (payload) => call('project.update', payload),
