@@ -1,6 +1,6 @@
 //! 统一错误类型。
 //!
-//! 错误码与 `IMPLEMENTATION.md` §3.3 的约定一致，前端按 `kind` 分支。
+//! 错误码见 `ErrorKind::code()`，前端按 `kind` 分支。
 
 use serde::Serialize;
 use std::fmt;

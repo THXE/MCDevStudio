@@ -1,4 +1,4 @@
-//! 游戏版本扫描与状态判定。对齐 PRD §8 与 IMPLEMENTATION.md §6.1
+//! 游戏版本扫描与状态判定。对齐 PRD §8。
 
 use crate::config;
 use crate::error::{AppError, AppResult};

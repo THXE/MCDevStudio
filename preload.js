@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('mcdev', {
   app: {
     info: () => ipcRenderer.invoke('app:info')
   },
-  /** 业务内核调用：method 见 IMPLEMENTATION.md §3.4 */
+  /** 业务内核调用：method 见 docs/项目结构.md 模块职责表 */
   invoke: (method, params) => ipcRenderer.invoke('core:invoke', method, params),
   coreStatus: () => ipcRenderer.invoke('core:status'),
   onCoreEvent: (handler) => {

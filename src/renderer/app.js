@@ -6,7 +6,6 @@ import {
   GAME_VERSIONS,
   PROJECTS,
   WORLDS,
-  MOD_GROUPS,
   CONFIG,
   DOWNLOAD_VERSIONS,
   AUTH,
@@ -63,8 +62,7 @@ const state = {
     playerName: 'Steve',
     skin: 'steve',
     engine: 'opengl',
-    modGroupId: wasModGroup(),
-    // 额外勾选的模组项目 id（不含当前项目）。不再就地修改 data.js 的 MOD_GROUPS。
+    // 额外勾选的模组项目 id（不含当前项目）
     extraProjectIds: [],
     // 新建世界时收集的 world_info 参数；为 null 表示沿用所选存档的原有参数
     worldOptions: null
@@ -84,10 +82,6 @@ const state = {
   // 最近测试记录（真实事件到达后由 sidecar 推送）
   recentTests: []
 };
-
-function wasModGroup() {
-  return MOD_GROUPS[0] ? MOD_GROUPS[0].id : null;
-}
 
 /* ============================================================
    侧边栏：宽度状态、折叠、拖拽调整
@@ -1109,7 +1103,7 @@ function renderTestMods() {
           class: 'checkbox',
           checked,
           onchange: (event) => {
-            // 只维护 state.test.extraProjectIds，MOD_GROUPS 是 data.js 的导入常量，不得就地修改
+            // 只维护 state.test.extraProjectIds
             if (event.target.checked) {
               if (!state.test.extraProjectIds.includes(item.id)) {
                 state.test.extraProjectIds.push(item.id);

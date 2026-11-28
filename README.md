@@ -186,7 +186,7 @@ MCDevStudio/
 └── build/                  构建产物（不入库）
 ```
 
-完整说明见 **[项目结构](docs/STRUCTURE.md)**。
+完整说明见 **[项目结构](docs/项目结构.md)**。
 
 ---
 
@@ -214,7 +214,7 @@ MCDevStudio/
 | P2 | 多开与联机 | 需完整 RPC 协议 |
 | P2 | 深度文件校验 | 无 |
 
-完整清单见 **[功能清单](docs/FEATURES.md)**。
+完整清单见 **[功能清单](docs/功能清单.md)**。
 
 ---
 
@@ -236,7 +236,7 @@ Electron 主进程  ──spawn──▶  mcdev-core.exe  ──spawn──▶  
 | 测试停止 | 先关服务 → 等 3 秒让游戏自己退 → 超时才强杀 |
 | 应用退出 | 拦下默认退出 → 关内核 stdin 让其停掉测试 → 等内核退出（最多 6 秒）→ 退出 |
 
-完整说明见 **[软件生命周期](docs/LIFECYCLE.md)**。
+完整说明见 **[软件生命周期](docs/生命周期.md)**。
 
 ---
 
@@ -264,7 +264,7 @@ Electron 主进程  ──spawn──▶  mcdev-core.exe  ──spawn──▶  
 | 无中点分隔符 | 全文无 `·` | 同上 |
 | 横向溢出 | `overflowX === 0` | 同上 |
 
-完整说明见 **[前端规范](docs/FRONTEND.md)**。
+完整说明见 **[前端规范](docs/前端规范.md)**。
 
 ---
 
@@ -286,7 +286,7 @@ Electron 主进程  ──spawn──▶  mcdev-core.exe  ──spawn──▶  
 | ⑥ 启动游戏 | 只传 `config=` / `loggingIP` / `loggingPort` | 不传 `dc_tag1`、不传 `errorlog` |
 | ⑦ 清理 | 配置保留 30 秒后删除 | 游戏在启动约 13 秒后才读它 |
 
-完整实现见 **[启动测试实现](docs/LAUNCH.md)**。
+完整实现见 **[启动测试实现](docs/启动测试.md)**。
 
 ### 三条容易踩的规则
 
@@ -309,12 +309,12 @@ cppconfig 里只放 `level_id` 指路，世界名、种子、游戏模式、作�
 | 文档 | 内容 |
 | --- | --- |
 | [PRD2.md](docs/PRD2.md) | 产品需求 |
-| [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | 初版实现设计（部分已被后续实现取代） |
-| [FRONTEND.md](docs/FRONTEND.md) | 前端规范、设计系统、验收记录 |
-| [LAUNCH.md](docs/LAUNCH.md) | **启动测试完整实现** |
-| [FEATURES.md](docs/FEATURES.md) | 功能清单与待办 |
-| [STRUCTURE.md](docs/STRUCTURE.md) | 项目结构与模块职责 |
-| [LIFECYCLE.md](docs/LIFECYCLE.md) | 进程生命周期 |
+| [前端规范](docs/前端规范.md) | 前端规范、设计系统、验收记录 |
+| [启动测试](docs/启动测试.md) | **启动测试完整实现** |
+| [功能清单](docs/功能清单.md) | 功能清单与待办 |
+| [项目结构](docs/项目结构.md) | 项目结构与模块职责 |
+| [生命周期](docs/生命周期.md) | 进程生命周期 |
+| [开发进度](docs/开发进度.md) | 当前进度摘要 |
 
 ---
 

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 pub const APP_DIR_NAME: &str = "MCDevStudio";
 pub const GAME_DATA_DIR: &str = "MinecraftPE_Netease";
 
-/// 全局配置，对齐 IMPLEMENTATION.md §4.2
+/// 全局配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {

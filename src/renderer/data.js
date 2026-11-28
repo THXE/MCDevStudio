@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    Data — 界面数据模型
    当前阶段为前端原型：数据来自示例，接口形状与 sidecar 约定一致。
    接入 Rust core 时只替换本文件底部的 load* 函数实现。
@@ -208,14 +208,6 @@ export const WORLDS = [
     projectId: 'p-crab',
     lastPlayedAt: '2026-11-15T11:23:00+08:00',
     sizeMb: 58.9
-  }
-];
-
-export const MOD_GROUPS = [
-  {
-    id: 'g-core',
-    name: '常用组合',
-    projectIds: ['p-furnace', 'p-enchant']
   }
 ];
 
