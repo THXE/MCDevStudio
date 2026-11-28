@@ -391,7 +391,13 @@ const poll = {
   active: false,
   errors: 0,
   startedAt: 0,
-  gotFirstLine: false
+  gotFirstLine: false,
+  // 会话结束只提示一次，避免每 500ms 重复追加「游戏已退出」
+  ended: false,
+  // 是否真的观察到过运行中：没有的话，「已退出」是误报
+  seenRunning: false,
+  // 本窗口是否跟随测试会话（游戏退出后会被主进程自动关闭）
+  followSession: false
 };
 
 /** 把内核返回的 source 映射成界面分类 */
@@ -408,6 +414,9 @@ function mapSource(source) {
  */
 function updateWaitingStatus() {
   if (poll.gotFirstLine) return;
+  // 会话已结束就不再反复写「等待游戏输出」——那会盖掉
+  // syncSessionStatus 设好的「游戏已退出」，状态区与正文自相矛盾。
+  if (poll.ended) return;
 
   const elapsed = Date.now() - poll.startedAt;
   if (elapsed < 3000) {
@@ -454,6 +463,9 @@ async function pullLogs(initial = false) {
     if (result.lines.length === 0) {
       poll.errors = 0;
       updateWaitingStatus();
+      // 没有新日志也要核对运行态：游戏可能在「一行都不输出」的情况下退出，
+      // 只在内核有增量时才查，窗口就会永远停在假运行态上。
+      await syncSessionStatus();
       return;
     }
 
@@ -469,16 +481,50 @@ async function pullLogs(initial = false) {
       });
     });
 
-    const status = await window.mcdev.invoke('test.status', {}).catch(() => null);
-    if (status && status.running) {
-      setStatus(`游戏运行中 PID ${status.pid}`, 'ok');
-    }
+    await syncSessionStatus();
   } catch (error) {
     poll.errors += 1;
     if (poll.errors === 3) {
       setStatus('日志连接中断', 'danger');
     }
   }
+}
+
+/**
+ * 同步运行态到标题栏状态区。
+ *
+ * 窗口本身由主进程负责在会话结束后关闭（见 main.js `pollLogSession`），
+ * 这里只负责在关窗前的最后一段时间把状态改成「游戏已退出」，
+ * 让用户明白窗口为什么会自己消失，而不是毫无征兆地丢掉。
+ */
+async function syncSessionStatus() {
+  const status = await window.mcdev.invoke('test.status', {}).catch(() => null);
+  if (!status) return;
+
+  if (status.running) {
+    poll.seenRunning = true;
+    setStatus(`游戏运行中 PID ${status.pid}`, 'ok');
+    return;
+  }
+
+  // 从未观察到运行中就报「已退出」是误报：手动打开日志窗翻历史输出时，
+  // 本来就没有会话，不该冒出一句退出提示。
+  if (!poll.seenRunning || poll.ended) return;
+
+  poll.ended = true;
+  // 跟随会话的窗口由主进程在稍后自动关闭，措辞要说明这一点；
+  // 手动打开的窗口不会关，只报「已退出」。
+  setStatus(poll.followSession ? '游戏已退出，窗口即将关闭' : '游戏已退出', 'warn');
+
+  // 走正常的行模型而不是直接 append 节点：
+  // 直接 append 会让底栏行数、筛选、空状态三者与实际内容脱节。
+  state.lines.push({
+    time: clockOf(),
+    source: 'system',
+    text: '游戏进程已退出，本次测试结束',
+    kind: 'system'
+  });
+  renderAll();
 }
 
 function startPolling() {
@@ -508,8 +554,15 @@ function boot() {
   startPolling();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
+/** 读取窗口模式后再启动轮询，避免第一条状态提示用错措辞 */
+async function bootAsync() {
+  const follows = await window.mcdev?.log.followsSession().catch(() => false);
+  poll.followSession = Boolean(follows);
   boot();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootAsync);
+} else {
+  bootAsync();
 }

@@ -30,6 +30,9 @@ const MENU_CHECK = process.argv.includes('--menu-check');
 // 把界面推进到需要真实数据支撑的状态（例如已有测试在跑）
 const PREP_FILE = process.argv.find((value) => value.startsWith('--prep='));
 
+// --log-window-check：验证日志窗是独立顶层窗口，且随测试会话存亡
+const LOG_WINDOW_CHECK = process.argv.includes('--log-window-check');
+
 let mainWindow = null;
 let logWindow = null;
 
@@ -107,9 +110,11 @@ function acquireSingleInstance() {
   return false;
 }
 
-/** 是否为自动化运行模式（截图 / 审计 / DOM 探针 / 菜单检查） */
+/** 是否为自动化运行模式（截图 / 审计 / DOM 探针 / 菜单检查 / 日志窗检查） */
 function isAutomationMode() {
-  return Boolean(SHOT_TARGET || AUDIT_TARGET || EVAL_TARGET || MENU_CHECK || PREP_FILE);
+  return Boolean(
+    SHOT_TARGET || AUDIT_TARGET || EVAL_TARGET || MENU_CHECK || PREP_FILE || LOG_WINDOW_CHECK
+  );
 }
 
 acquireSingleInstance();
@@ -166,15 +171,27 @@ function createMainWindow() {
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => {
     mainWindow = null;
+    // 日志窗是独立顶层窗口，不再随主窗口最小化而隐藏；
+    // 但主窗口关闭即意味着应用要退出，日志窗单独留着没有意义，
+    // 显式关掉它，让 window-all-closed 正常触发。
+    if (logWindow && !logWindow.isDestroyed()) logWindow.close();
   });
 
   return win;
 }
 
-function createLogWindow() {
+/**
+ * 创建（或聚焦）测试日志窗口。
+ *
+ * @param {{ followSession?: boolean }} [options]
+ *   followSession —— 该窗口是否跟随测试会话存活：由「启动测试」自动打开时为
+ *   true，游戏退出后自动关闭；截图自动化等场景为 false，窗口保持不动。
+ */
+function createLogWindow({ followSession = false } = {}) {
   if (logWindow && !logWindow.isDestroyed()) {
     if (logWindow.isMinimized()) logWindow.restore();
     logWindow.focus();
+    if (followSession) startLogSessionWatch();
     return logWindow;
   }
 
@@ -187,12 +204,15 @@ function createLogWindow() {
     frame: false,
     backgroundColor: '#f0eeea',
     title: '测试日志',
-    parent: mainWindow || undefined,
     webPreferences: {
       preload: path.join(ROOT, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: false
+      spellcheck: false,
+      // 日志窗是独立顶层窗口，必须能脱离主窗口单独存活：
+      // 主窗口最小化时它仍在跑 500ms 日志轮询，被遮挡或最小化后
+      // Chromium 默认把定时器降到约 1 分钟一次，日志会直接断流。
+      backgroundThrottling: false
     }
   });
 
@@ -204,10 +224,121 @@ function createLogWindow() {
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => {
     logWindow = null;
+    stopLogSessionWatch();
   });
 
   logWindow = win;
+  if (followSession) startLogSessionWatch();
   return win;
+}
+
+/**
+ * 日志窗跟随测试会话存活。
+ *
+ * 语义：由「启动测试」自动打开的日志窗，是本次测试的输出窗口，
+ * 游戏进程一退出它就没有继续存在的理由，自动关掉即可。
+ *
+ * 为什么判断放在主进程：
+ *   1. 窗口生命周期本来就归主进程管，判断和执行放在一处，不跨进程协商；
+ *   2. 日志窗自己发现不了「静默退出」——它只在内核有增量日志时顺带查一次
+ *      `test.status`，游戏一行新日志都没输出就退出时，它永远停在那里。
+ *
+ * 只对 followSession 打开的窗口生效：手动打开（或截图自动化）的日志窗
+ * 是用来翻历史输出的，不该因为它打开时没有测试在跑就自己关掉。
+ */
+const LOG_SESSION_POLL_MS = 1000;
+
+/**
+ * 判定会话已结束到真正关窗之间的等待。
+ *
+ * 游戏退出瞬间内核还有最后几行输出要进缓冲，日志窗按 500ms 拉取，
+ * 留出这一拍让尾部日志先渲染出来，不要让窗口在「还没显示最后一行」时消失。
+ */
+const LOG_CLOSE_DELAY_MS = 1200;
+
+let logSessionTimer = null;
+let logSessionPolling = false;
+let logCloseTimer = null;
+/** 当前日志窗是否跟随测试会话（渲染进程据此决定是否提示「即将关闭」） */
+let logFollowsSession = false;
+
+function stopLogSessionWatch() {
+  if (logSessionTimer !== null) {
+    clearInterval(logSessionTimer);
+    logSessionTimer = null;
+  }
+  if (logCloseTimer !== null) {
+    clearTimeout(logCloseTimer);
+    logCloseTimer = null;
+  }
+  logSessionPolling = false;
+  logFollowsSession = false;
+}
+
+function isLogWindowAlive() {
+  return Boolean(logWindow && !logWindow.isDestroyed());
+}
+
+/** 询问内核当前是否仍有测试在跑；内核不可用时返回 null（无结论） */
+async function querySessionRunning() {
+  try {
+    const status = await core.invoke('test.status', {});
+    return Boolean(status && status.running);
+  } catch {
+    // 内核未就绪 / 正在重启：拿不到结论，不能据此关窗
+    return null;
+  }
+}
+
+async function pollLogSession() {
+  // 上一次请求还没回来就跳过这一拍，避免内核慢时请求堆积
+  if (logSessionPolling) return;
+
+  if (!isLogWindowAlive()) {
+    stopLogSessionWatch();
+    return;
+  }
+
+  // 已经在倒计时关窗，不必重复判定
+  if (logCloseTimer !== null) return;
+
+  logSessionPolling = true;
+  let running = null;
+  try {
+    running = await querySessionRunning();
+  } finally {
+    logSessionPolling = false;
+  }
+
+  if (running !== false) return;
+  if (!isLogWindowAlive()) return;
+
+  // 先停掉轮询，再挂一个延时关闭：期间若用户又开了新测试就取消关闭
+  if (logSessionTimer !== null) {
+    clearInterval(logSessionTimer);
+    logSessionTimer = null;
+  }
+
+  logCloseTimer = setTimeout(async () => {
+    logCloseTimer = null;
+    if (!isLogWindowAlive()) return;
+
+    // 复检：倒计时期间可能已经开了新会话，不能把新测试的日志窗关掉
+    const stillRunning = await querySessionRunning();
+    if (stillRunning !== false) {
+      if (isLogWindowAlive()) startLogSessionWatch();
+      return;
+    }
+
+    if (isLogWindowAlive()) logWindow.close();
+  }, LOG_CLOSE_DELAY_MS);
+}
+
+function startLogSessionWatch() {
+  if (logSessionTimer !== null || logCloseTimer !== null) return;
+  if (!isLogWindowAlive()) return;
+  logFollowsSession = true;
+  logSessionTimer = setInterval(pollLogSession, LOG_SESSION_POLL_MS);
 }
 
 function registerIpc() {
@@ -299,9 +430,12 @@ function registerIpc() {
     return true;
   });
 
-  ipcMain.on('log:open', () => {
-    createLogWindow();
+  ipcMain.on('log:open', (_event, options) => {
+    createLogWindow({ followSession: Boolean(options && options.followSession) });
   });
+
+  // 日志窗据此判断「自己会不会被自动关掉」，决定退出提示的措辞
+  ipcMain.handle('log:follows-session', () => logFollowsSession);
 
   ipcMain.on('log:close', () => {
     if (logWindow && !logWindow.isDestroyed()) logWindow.close();
@@ -532,6 +666,84 @@ function installHiddenMenu() {
   return menu;
 }
 
+/**
+ * 日志窗独立性与会话跟随的自动化验收。
+ *
+ * 三件事必须同时成立，缺一都算回归：
+ *   ① 无父窗口 —— 有 parent 就会在父窗口最小化时被一起隐藏
+ *   ② 父窗口最小化后仍然可见 —— 这是用户提出的原始诉求
+ *   ③ 测试会话结束后自动关窗 —— 游戏退出后不留一个死窗口
+ */
+async function runLogWindowCheck() {
+  const report = {};
+
+  try {
+    await sleep(600);
+
+    // ① 顶层窗口属性
+    const manual = createLogWindow({ followSession: false });
+    await new Promise((resolve) => manual.webContents.once('did-finish-load', resolve));
+    await sleep(400);
+
+    report.hasParent = Boolean(manual.getParentWindow());
+    report.isModal = manual.isModal();
+    report.visibleBeforeMinimize = manual.isVisible();
+
+    // ② 主窗口最小化，日志窗必须还在
+    mainWindow.minimize();
+    await sleep(700);
+    report.mainMinimized = mainWindow.isMinimized();
+    report.logVisibleAfterMinimize = manual.isVisible();
+
+    mainWindow.restore();
+    await sleep(400);
+
+    manual.close();
+    await sleep(300);
+    report.manualClosed = !isLogWindowAlive();
+
+    // ③ 会话跟随：此刻没有测试在跑，followSession 窗口应自行关闭
+    const following = createLogWindow({ followSession: true });
+    await new Promise((resolve) => following.webContents.once('did-finish-load', resolve));
+    report.followCreated = isLogWindowAlive();
+
+    const closed = await new Promise((resolve) => {
+      const deadline = setTimeout(() => resolve(false), 6000);
+      following.once('closed', () => {
+        clearTimeout(deadline);
+        resolve(true);
+      });
+    });
+    report.autoClosedOnSessionEnd = closed;
+    report.timerCleared = logSessionTimer === null && logCloseTimer === null;
+
+    // ④ 手动窗口不跟随：没有会话时也应保持打开
+    const keep = createLogWindow({ followSession: false });
+    await new Promise((resolve) => keep.webContents.once('did-finish-load', resolve));
+    await sleep(2500);
+    report.manualSurvivesNoSession = keep.isVisible();
+    keep.close();
+    await sleep(200);
+
+    report.pass =
+      report.hasParent === false &&
+      report.isModal === false &&
+      report.visibleBeforeMinimize === true &&
+      report.logVisibleAfterMinimize === true &&
+      report.manualClosed === true &&
+      report.autoClosedOnSessionEnd === true &&
+      report.timerCleared === true &&
+      report.manualSurvivesNoSession === true;
+  } catch (error) {
+    report.error = error && error.stack ? error.stack : String(error);
+    report.pass = false;
+  }
+
+  console.log('LOG_WINDOW_CHECK ' + JSON.stringify(report, null, 2));
+  await sleep(200);
+  app.exit(report.pass ? 0 : 1);
+}
+
 app.whenReady().then(() => {
   const menu = installHiddenMenu();
   registerIpc();
@@ -553,6 +765,11 @@ app.whenReady().then(() => {
 
   mainWindow = createMainWindow();
   traceConsole(mainWindow);
+
+  if (LOG_WINDOW_CHECK) {
+    runLogWindowCheck();
+    return;
+  }
 
   if (MENU_CHECK) {
     mainWindow.webContents.once('did-finish-load', async () => {

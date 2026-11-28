@@ -42,7 +42,15 @@ contextBridge.exposeInMainWorld('mcdev', {
     openExternal: (url) => ipcRenderer.invoke('shell:open-external', url)
   },
   log: {
-    open: () => ipcRenderer.send('log:open'),
-    close: () => ipcRenderer.send('log:close')
+    /**
+     * 打开测试日志窗口。
+     * @param {{ followSession?: boolean }} [options]
+     *   followSession —— 是否跟随测试会话存活，游戏退出后自动关窗。
+     *   「启动测试」自动打开时传 true；手动翻历史输出时不传。
+     */
+    open: (options) => ipcRenderer.send('log:open', options),
+    close: () => ipcRenderer.send('log:close'),
+    /** 本窗口是否跟随测试会话：true 表示游戏退出后会被主进程自动关闭 */
+    followsSession: () => ipcRenderer.invoke('log:follows-session')
   }
 });

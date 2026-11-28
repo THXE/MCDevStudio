@@ -1450,6 +1450,12 @@ function initTestModal() {
 
   $('#btnStopTest').addEventListener('click', stopTest);
 
+  // 日志窗关掉后没有别的入口能再打开它，运行条上必须留一个。
+  // 重新打开的窗口仍然跟随本次会话：游戏退出后照样自动关闭。
+  $('#btnShowLog').addEventListener('click', () => {
+    window.mcdev?.log.open({ followSession: true });
+  });
+
   $('#btnStartTest').addEventListener('click', async () => {
     const project = state.projects.find((item) => item.id === state.test.projectId);
     const world = state.worlds.find((item) => item.levelId === state.test.worldId);
@@ -1517,9 +1523,9 @@ function initTestModal() {
       };
       renderTestRunning();
 
-      // 打开日志窗口
+      // 打开日志窗口。跟随本次测试会话：游戏退出后窗口自动关闭。
       window.setTimeout(() => {
-        window.mcdev?.log.open();
+        window.mcdev?.log.open({ followSession: true });
       }, 600);
 
       renderHome();
