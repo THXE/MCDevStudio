@@ -432,6 +432,19 @@
 
                 <div class="setting-row">
                   <div class="setting-main">
+                    <div class="setting-label">默认项目目录</div>
+                    <div class="setting-desc">新建项目时「存放位置」的默认值</div>
+                  </div>
+                  <div class="setting-control">
+                    <div class="path-picker">
+                      <input class="input" id="setProjectRoot" readonly placeholder="未设置" />
+                      <button class="btn sm" id="btnPickDefaultProjectRoot">选择</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
                     <div class="setting-label">测试存档位置</div>
                     <div class="setting-desc">读取存档为只读，新建世界写入游戏目录</div>
                   </div>
@@ -586,7 +599,7 @@
       <div class="field">
         <label class="field-label" for="npLocation">存放位置</label>
         <div class="path-picker">
-          <input class="input" id="npLocation" readonly value="D:\MCProjects" />
+          <input class="input" id="npLocation" readonly placeholder="未设置默认目录，请选择" />
           <button class="btn" id="btnPickProjectRoot">选择</button>
         </div>
       </div>

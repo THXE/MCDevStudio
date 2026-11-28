@@ -222,7 +222,7 @@ export const CONFIG = {
   theme: 'light',
   reduceMotion: false,
   keepLogin: true,
-  projectRoot: 'D:\\MCProjects'
+  projectRoot: ''
 };
 
 export const DOWNLOAD_VERSIONS = [

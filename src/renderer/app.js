@@ -502,7 +502,7 @@ function renderProjects() {
           class: 'empty-desc',
           text: state.devQuery ? '换个关键词试试' : '新建一个模组项目，或导入已有目录'
         }),
-        el('button', { class: 'btn primary', onclick: () => openOverlay('modal-newproject') }, [
+        el('button', { class: 'btn primary', onclick: openNewProjectModal }, [
           '新建项目'
         ])
       ])
@@ -1979,13 +1979,20 @@ function initConfigModal() {
    新建项目
    ============================================================ */
 
+/**
+ * 打开新建项目弹窗。
+ * 「存放位置」每次都用设置里的默认项目目录重置，弹窗内的点选只作用于本次。
+ */
+function openNewProjectModal() {
+  $('#npLocation').value = state.config.projectRoot || '';
+  openOverlay('modal-newproject');
+}
+
 function initNewProjectModal() {
   const nameInput = $('#npName');
   const nsInput = $('#npNs');
   const titleInput = $('#npTitleInput');
   const locationInput = $('#npLocation');
-
-  locationInput.value = state.config.projectRoot;
 
   const ILLEGAL = /[\s\\/:*?"<>|]/;
   // 与内核 validate_namespace 对齐：不允许数字开头
@@ -2008,7 +2015,6 @@ function initNewProjectModal() {
   $('#btnPickProjectRoot').addEventListener('click', async () => {
     const picked = await window.mcdev?.dialog.selectDirectory({ title: '选择项目存放位置' });
     if (!picked) return;
-    state.config.projectRoot = picked;
     locationInput.value = picked;
   });
 
@@ -2093,6 +2099,7 @@ function syncSettings() {
   gameSelect.value = state.config.defaultGameId || '';
 
   $('#setGameRoot').value = state.config.gameInstallRoot || '';
+  $('#setProjectRoot').value = state.config.projectRoot || '';
   $('#setAutoCheck').checked = state.config.autoCheckGames;
   $('#setKeepLogin').checked = state.config.keepLogin;
   $('#setReloadNotify').checked = state.config.reloadNotify;
@@ -2176,6 +2183,18 @@ function initSettings() {
   $('#setAutoCheck').addEventListener('change', async (event) => {
     state.config.autoCheckGames = event.target.checked;
     await api.setConfig({ autoCheckGames: event.target.checked }).catch(() => null);
+  });
+  $('#btnPickDefaultProjectRoot').addEventListener('click', async () => {
+    const picked = await window.mcdev?.dialog.selectDirectory({ title: '选择默认项目目录' });
+    if (!picked) return;
+    try {
+      await api.setConfig({ projectRoot: picked });
+      state.config.projectRoot = picked;
+      $('#setProjectRoot').value = picked;
+      toast('默认项目目录已更新');
+    } catch (error) {
+      toast(describeError(error), 'error');
+    }
   });
 
   $('#setKeepLogin').addEventListener('change', (event) => {
@@ -2284,7 +2303,8 @@ function initGlobalEvents() {
       // 还要按内核会话状态渲染「运行中」。直接 openOverlay 会跳过这些。
       if (target === 'modal-test') {
         openTest(opener.dataset.project || state.test.projectId || undefined);
-      } else if (target === 'modal-world') openWorldModal();
+      } else if (target === 'modal-newproject') openNewProjectModal();
+      else if (target === 'modal-world') openWorldModal();
       else if (target === 'modal-download') renderDownloadVersions();
       else openOverlay(target);
       return;
@@ -2508,7 +2528,7 @@ window.MC_TEST = function apply(target) {  switch (target) {
       return 'settings';
     case 'modal-newproject':
       goPage('dev');
-      openOverlay('modal-newproject');
+      openNewProjectModal();
       return 'modal-newproject';
     case 'modal-importproject':
       goPage('dev');
@@ -2592,7 +2612,7 @@ window.MC_TEST = function apply(target) {  switch (target) {
       return 'settings-dev';
     case 'tooltip': {
       goPage('dev');
-      openOverlay('modal-newproject');
+      openNewProjectModal();
       const hint = document.querySelector('#modal-newproject .hint');
       if (hint) {
         const rect = hint.getBoundingClientRect();
