@@ -355,7 +355,7 @@ pub struct ImportProbe {
     pub path: String,
     /// 推导出的项目名称（磁盘目录名）
     pub folder_name: String,
-    /// 推导出的作品名称（行为包 manifest 的 header.name，取不到时退回目录名）
+    /// 推导出的作品名称（取导入目录名，详见 `probe_import_dir` 的注释）
     pub display_name: String,
     /// 命名空间候选（行为包脚本目录名去掉 Script 后缀，取不到时为空白）
     pub namespace: String,
@@ -479,20 +479,28 @@ pub fn probe_import_dir(dir: &Path) -> AppResult<ImportProbe> {
 
     let packs = discover_packs(dir)?;
 
-    // 作品名与命名空间取自行为包的 manifest
+    // 作品名**始终取导入目录名**，不再用行为包 manifest 的 header.name 覆盖。
+    //
+    // 为什么：作品名是用户在「项目列表」里看到、用来认领项目的名字，而他导入时
+    // 唯一可见、唯一亲手选过的标识就是那个目录名。manifest 的 header.name 属于
+    // 包内容——用户导入前看不到，也常常是模板生成的占位名（「我的模组」之类），
+    // 拿它覆盖只会让列表里出现一堆认不出是谁的项目。这项改动的触发点就是用户
+    // 反馈「导入项目推导出来的作品名称不对，应该是导入的目录名」。
+    //
+    // 注意这只改**推导（probe）**层：导入接口仍接受调用方显式传入 displayName，
+    // 传了就用传入值（用户可以在弹窗里改名），传空则回退目录名。
+    // 命名空间仍从行为包 manifest 推导——它不是用户可见的名字，没有这个问题。
+    let display_name = folder_name.clone();
+
     let behavior_uuid = packs
         .iter()
         .find(|p| p.kind == "behavior")
         .map(|p| p.uuid.clone());
-    let mut display_name = folder_name.clone();
     let mut namespace = String::new();
 
     if let Some(uuid) = behavior_uuid {
         if let Some(manifest_path) = find_manifest_by_uuid(dir, &uuid) {
-            if let Some((name, ns)) = read_import_hints(&manifest_path) {
-                if !name.is_empty() {
-                    display_name = name;
-                }
+            if let Some(ns) = read_import_namespace(&manifest_path) {
                 namespace = ns;
             }
         }
@@ -507,17 +515,16 @@ pub fn probe_import_dir(dir: &Path) -> AppResult<ImportProbe> {
     })
 }
 
-/// 读 manifest 里对导入弹窗有用的两个值：header.name 与脚本目录推导的命名空间
-fn read_import_hints(manifest: &Path) -> Option<(String, String)> {
+/// 从行为包 manifest 推导导入时用的命名空间。
+///
+/// 命名空间来自包根下的 `<ns>Script` 目录名（模板系统的固定约定）。
+/// 这里**不再读 header.name**：作品名已改为取导入目录名（见 `probe_import_dir`），
+/// 留着它只会让下一个改这段代码的人以为 manifest 名还在起作用。
+fn read_import_namespace(manifest: &Path) -> Option<String> {
+    // 先确认 manifest 可解析：文件存在但内容坏掉时不该给出任何推导结果，
+    // 否则调用方会把「读不出来」当成「命名空间为空」而静默接受
     let text = fs::read_to_string(manifest).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-
-    let name = value
-        .get("header")?
-        .get("name")
-        .and_then(|v| v.as_str())
-        .unwrap_or_default()
-        .to_string();
+    serde_json::from_str::<serde_json::Value>(&text).ok()?;
 
     // 命名空间来自包根下的 <ns>Script 目录名
     let pack_root = manifest.parent()?;
@@ -537,7 +544,7 @@ fn read_import_hints(manifest: &Path) -> Option<(String, String)> {
         }
     }
 
-    Some((name, namespace))
+    Some(namespace)
 }
 
 /// 在目录里找某个 uuid 对应的 manifest 路径
@@ -782,7 +789,11 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// 预检成功：作品名取自行为包 header.name，项目名取自目录名
+    /// 预检成功：作品名与项目名都取自导入目录名。
+    ///
+    /// 回归点（用户反馈）：早先作品名会被行为包 manifest 的 header.name 覆盖，
+    /// 导致列表里显示的是包内容里的名字（常是模板占位名），而用户导入时只看得到
+    /// 目录名。现在两者必须一致。
     #[test]
     fn probe_derives_display_and_folder_name() {
         let root = temp_root("probe_ok");
@@ -791,7 +802,7 @@ mod tests {
         write_pack(&project_dir.join("behavior_pack"), "b-uuid", "data");
         write_pack(&project_dir.join("resource_pack"), "r-uuid", "resources");
 
-        // 给行为包 manifest 补一个具体 name
+        // 故意给行为包 manifest 补一个不同的 name：它**不该**再影响作品名
         let manifest = project_dir.join("behavior_pack").join("manifest.json");
         let mut value: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&manifest).unwrap()).unwrap();
@@ -799,9 +810,31 @@ mod tests {
         fs::write(&manifest, serde_json::to_string(&value).unwrap()).unwrap();
 
         let probe = probe_import_dir(&project_dir).unwrap();
-        assert_eq!(probe.display_name, "暮色森林", "作品名应取自行为包 header.name");
+        assert_eq!(
+            probe.display_name, "opp",
+            "作品名应取导入目录名，不能被 manifest 的 header.name 覆盖"
+        );
+        assert_eq!(probe.display_name, probe.folder_name, "两者必须一致");
         assert_eq!(probe.folder_name, "opp", "项目名应取自磁盘目录名");
         assert_eq!(probe.packs.len(), 2);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 命名空间推导不受本次改动影响：仍取自行为包的 `<ns>Script` 目录名
+    #[test]
+    fn probe_still_derives_namespace_from_script_dir() {
+        let root = temp_root("probe_ns");
+        let project_dir = root.join("NsProject");
+        let _ = fs::create_dir_all(&project_dir);
+        write_pack(&project_dir.join("behavior_pack"), "b-uuid", "data");
+        write_pack(&project_dir.join("resource_pack"), "r-uuid", "resources");
+        // 语音包根下的 <ns>Script 目录是命名空间的唯一来源
+        let _ = fs::create_dir_all(project_dir.join("behavior_pack").join("thcrabScript"));
+
+        let probe = probe_import_dir(&project_dir).unwrap();
+        assert_eq!(probe.namespace, "thcrab", "命名空间推导应保持不变");
+        assert_eq!(probe.display_name, "NsProject", "作品名仍取目录名");
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -850,7 +883,7 @@ mod tests {
     /* ── 批量导入候选枚举（project.scanDirs） ── */
 
     /// 造一个结构完整的项目目录（行为包 + 资源包各一个）
-    fn make_project(dir: &Path, tag: &str, display_name: &str) {
+    fn make_project(dir: &Path, tag: &str, manifest_name: &str) {
         let _ = fs::create_dir_all(dir);
         write_pack(
             &dir.join(format!("{}_bp", tag)),
@@ -863,11 +896,12 @@ mod tests {
             "resources",
         );
 
-        // 给行为包补一个可读的作品名，便于断言 displayName 的推导
+        // 给行为包补一个**与目录名不同**的 manifest 名：用它证明作品名不再取自
+        // manifest，而是取目录名（若哪天又改回去，下面的断言会立刻失败）
         let manifest = dir.join(format!("{}_bp", tag)).join("manifest.json");
         if let Ok(text) = fs::read_to_string(&manifest) {
             if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) {
-                value["header"]["name"] = serde_json::json!(display_name);
+                value["header"]["name"] = serde_json::json!(manifest_name);
                 let _ = fs::write(&manifest, serde_json::to_string(&value).unwrap());
             }
         }
@@ -877,6 +911,7 @@ mod tests {
     #[test]
     fn scan_dirs_returns_all_valid_children() {
         let root = temp_root("scan_valid");
+        // manifest 名故意与目录名不同，确认候选的作品名取目录名
         make_project(&root.join("Alpha"), "a", "阿尔法");
         make_project(&root.join("Beta"), "b", "贝塔");
 
@@ -886,8 +921,17 @@ mod tests {
         // 按 folderName 排序，顺序稳定
         assert_eq!(candidates[0].folder_name, "Alpha");
         assert_eq!(candidates[1].folder_name, "Beta");
-        assert_eq!(candidates[0].display_name, "阿尔法");
-        assert_eq!(candidates[1].display_name, "贝塔");
+        assert_eq!(
+            candidates[0].display_name, "Alpha",
+            "候选的作品名应取子目录名"
+        );
+        assert_eq!(
+            candidates[1].display_name, "Beta",
+            "候选的作品名应取子目录名"
+        );
+        // 批量导入透传的就是 displayName，所以这里等于锁住了「导入后作品名=目录名」
+        assert_eq!(candidates[0].display_name, candidates[0].folder_name);
+        assert_eq!(candidates[1].display_name, candidates[1].folder_name);
         assert_eq!(candidates[0].packs.len(), 2);
         // path 是子目录的绝对路径，不是 root
         assert!(candidates[0].path.ends_with("Alpha"));
