@@ -181,6 +181,7 @@ function registerAuthAndDownloadIpc(ctx) {
   const installer = loadOptional('./installer');
   const captcha = loadOptional('./captcha');
   const captchaWindow = loadOptional('./captcha-window');
+  const devstats = loadOptional('./devstats');
 
   /* ── 会话恢复 ── */
 
@@ -643,6 +644,64 @@ function registerAuthAndDownloadIpc(ctx) {
   ipcMain.handle('download:cancel', () => {
     if (downloadState.cancel) downloadState.cancel();
     return { ok: true };
+  });
+
+  /* ── devstats 通道 ── */
+
+  /**
+   * 开发者平台数据概览。
+   *
+   * 契约（docs/开发者数据.md 3.1）：**永远 resolve**，结果由 state 表达。
+   * 界面不需要 try/catch，也不会因为一次统计请求失败就弹全局错误，
+   * 数据区自己显示一行错误文案加一个重试按钮即可。
+   */
+  ipcMain.handle('devstats:overview', async () => {
+    if (!devstats) {
+      return {
+        state: 'error',
+        message: '开发者数据模块不可用',
+        fetchedAt: Date.now(),
+        overview: null
+      };
+    }
+
+    // 未登录时直接返回，不发网络请求：服务端只会回 no_login，白跑一次往返。
+    // Cookie 的拼法交给 session-store，接线层不自己拼（国内是 cookies 表，
+    // 海外是 token 摊成 oversea_authcode，两种形态它都处理了）。
+    const cookie =
+      authState.state === 'signed' && sessionStore
+        ? sessionStore.buildCookieHeader(authState.session)
+        : '';
+    if (!cookie) {
+      return {
+        state: 'expired',
+        message: '请先登录开发者账号',
+        fetchedAt: Date.now(),
+        overview: null
+      };
+    }
+
+    try {
+      const overview = await devstats.fetchOverview(cookie);
+      return { state: 'ok', message: '', fetchedAt: Date.now(), overview };
+    } catch (error) {
+      // 凭据过期是预期内的业务结果，不是程序错误：映射成 expired 让界面提示
+      // 重新登录，而不是在数据区弹一条红色错误行。
+      if (error && error.code === 'DEVDATA_NO_LOGIN') {
+        return {
+          state: 'expired',
+          message: '登录已过期，请重新登录开发者账号',
+          fetchedAt: Date.now(),
+          overview: null
+        };
+      }
+      return {
+        state: 'error',
+        message: error.message || '开发者数据获取失败',
+        fetchedAt: Date.now(),
+        overview: null
+      };
+    }
   });
 
   /* ── 退出清理 ── */

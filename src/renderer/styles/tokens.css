@@ -38,6 +38,16 @@
   --danger-active: #7d2f1b;
   --danger-ink: #ffffff;
 
+  /* —— 数据趋势 ——
+     仅用于「开发者数据」指标卡的涨跌指示。它与上面的 --ok / --danger 是
+     两套语义：--ok/--danger 表示系统状态（正常/破坏性），这里表示数值方向，
+     二者不共用变量，避免以后调状态色时误改涨跌语义。
+     注意：按用户要求，涨用红、跌用绿（中式行情习惯，与欧美相反）。 */
+  --trend-up: #a8442c;
+  --trend-up-soft: rgba(168, 68, 44, 0.1);
+  --trend-down: #2f6b52;
+  --trend-down-soft: rgba(47, 107, 82, 0.1);
+
   /* —— 交互底 —— */
   --hover: rgba(32, 29, 25, 0.045);
   --active: rgba(32, 29, 25, 0.075);
@@ -123,6 +133,12 @@
   --danger-hover: #e08a72;
   --danger-active: #c96a52;
   --danger-ink: #2a1109;
+
+  /* 数据趋势：暗底上调亮，保证 12px 小字达到 AA 对比度 */
+  --trend-up: #d3785f;
+  --trend-up-soft: rgba(211, 120, 95, 0.14);
+  --trend-down: #67a688;
+  --trend-down-soft: rgba(103, 166, 136, 0.14);
 
   --hover: rgba(245, 240, 232, 0.055);
   --active: rgba(245, 240, 232, 0.09);

@@ -97,6 +97,24 @@ pub fn games_path() -> AppResult<PathBuf> {
     Ok(data_root()?.join("games.json"))
 }
 
+/// 模板注册表：`%LOCALAPPDATA%\MCDevStudio\templates.json`
+///
+/// 只记录用户导入与从项目生成的模板。内置模板随软件分发、只读，
+/// **不进这张表**——它们由 id 前缀 `builtin:` 判定。物化到注册表只会让
+/// 「软件升级换了内置模板」变成需要迁移的数据问题。
+pub fn templates_path() -> AppResult<PathBuf> {
+    Ok(data_root()?.join("templates.json"))
+}
+
+/// 模板实体目录：`%LOCALAPPDATA%\MCDevStudio\templates\<id>\`
+///
+/// 每个模板一个目录，里面是**唯一一个项目根目录**（见 docs/模板系统.md 2.1）。
+/// 存解压后的目录而不是每次从 zip 解：新建项目只需复制、不必反复解压，
+/// 且模板包的错误在导入那一刻就暴露，不必等到建项目才失败。
+pub fn templates_dir() -> AppResult<PathBuf> {
+    Ok(data_root()?.join("templates"))
+}
+
 /// 登录凭据目录：`%LOCALAPPDATA%\MCDevStudio\auth\`
 ///
 /// 契约第五节点明「凭据位置只允许这一个目录」。
@@ -130,6 +148,49 @@ pub fn downloads_dir() -> AppResult<PathBuf> {
 /// **必须与 `games/` 同卷**，否则 rename 会退化成跨卷拷贝，失去原子性。
 pub fn stage_dir() -> AppResult<PathBuf> {
     Ok(data_root()?.join("stage"))
+}
+
+/// 热重载按键的合法码段（官方 `KeyBoardType` 枚举，`mod.common.minecraftEnum`）。
+///
+/// 只收录能作为**独立单键**使用的键盘码。排除：
+/// - 鼠标键（-99 / -98 / -97）：不是键盘输入，`u16` 也存不下；
+/// - **修饰键 16 / 17 / 18**（Shift / Control / Alt）：组合键成分，
+///   游戏侧只给单键码，单独绑定没有意义。因此 13~20 段被拆成两段绕开它们；
+/// - 未在枚举内定义的码：游戏侧不会派发，绑了也永远不会触发。
+const HOT_RELOAD_KEY_RANGES: [(u16, u16); 13] = [
+    (8, 9),     // Backspace / Tab
+    (13, 13),   // Enter
+    (19, 20),   // Pause / Caps Lock（跳过 16~18 的修饰键）
+    (27, 27),   // Esc
+    (32, 40),   // Space、Page Up/Down、End/Home、方向键
+    (45, 46),   // Insert / Delete
+    (48, 57),   // 主键盘数字
+    (65, 90),   // 字母
+    (96, 111),  // 小键盘与四则符号
+    (112, 124), // F1~F13
+    (144, 145), // Num Lock / Scroll Lock
+    (186, 192), // 符号键 ; = , - . / `
+    (219, 222), // [ \ ] '
+];
+
+/// 校验并规范化热重载按键码。
+///
+/// 接受 `u64`（来自 JSON），返回 `u16`。不合法直接报错——**不要静默回退成默认值**：
+/// 用户按了某个键却存成 F8，比明确报错更难排查。
+pub fn validate_hot_reload_key(code: u64) -> AppResult<u16> {
+    let code = u16::try_from(code)
+        .map_err(|_| AppError::invalid(format!("热重载按键码超出范围：{}", code)))?;
+
+    let ok = HOT_RELOAD_KEY_RANGES
+        .iter()
+        .any(|(low, high)| code >= *low && code <= *high);
+    if !ok {
+        return Err(AppError::invalid(format!(
+            "热重载按键码 {} 不是可绑定的键盘按键",
+            code
+        )));
+    }
+    Ok(code)
 }
 
 pub fn ensure_dir(path: &Path) -> AppResult<()> {
@@ -177,4 +238,54 @@ pub fn load_config() -> AppResult<Config> {
 
 pub fn save_config(config: &Config) -> AppResult<()> {
     write_json_atomic(&config_path()?, config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 官方枚举里的常用键必须都能通过校验——否则用户改不了按键。
+    #[test]
+    fn hot_reload_key_accepts_documented_keys() {
+        // 覆盖每个码段各取一个代表，外加最常用的 F8
+        let valid = [8u64, 13, 27, 32, 34, 46, 48, 57, 65, 82, 90, 96, 111, 112, 119, 124, 144, 186, 222];
+        for code in valid {
+            assert!(
+                validate_hot_reload_key(code).is_ok(),
+                "键码 {} 应被接受",
+                code
+            );
+        }
+    }
+
+    /// 修饰键与鼠标键必须被拒：游戏侧只派发单键码，绑了也永远不触发。
+    #[test]
+    fn hot_reload_key_rejects_modifiers_and_mouse() {
+        // 16/17/18 是 Shift / Control / Alt
+        for code in [16u64, 17, 18] {
+            assert!(
+                validate_hot_reload_key(code).is_err(),
+                "修饰键 {} 不应被接受",
+                code
+            );
+        }
+        // 0 与超范围值
+        assert!(validate_hot_reload_key(0).is_err());
+        assert!(validate_hot_reload_key(70000).is_err());
+        // 枚举内的空隙（例如 41~44）不应被接受
+        assert!(validate_hot_reload_key(41).is_err());
+        assert!(validate_hot_reload_key(125).is_err());
+    }
+
+    /// 默认值本身必须合法，否则「恢复默认」会写进一个不能用的键。
+    #[test]
+    fn default_hot_reload_key_is_valid() {
+        let default = Config::default().hot_reload_key;
+        assert!(
+            validate_hot_reload_key(default as u64).is_ok(),
+            "默认键码 {} 必须合法",
+            default
+        );
+        assert_eq!(default, 119, "默认应为 F8");
+    }
 }

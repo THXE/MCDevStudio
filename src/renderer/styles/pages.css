@@ -121,6 +121,285 @@
   color: var(--text);
 }
 
+/* ---------- 首页开发者数据 ----------
+   数据口径来自开发者平台「数据概览」：钻石与下载次数，与人民币无关。
+   面板纯平，靠 0.5px 描边切分；数字全部 tabular-nums，避免刷新时左右跳动。 */
+.devstats .block-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ds-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ds-updated {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 刷新图标在请求中旋转；不改变图标盒尺寸。
+   transform-origin 必须显式写 50% 50%：SVG 在部分内核下默认以 0 0 为原点，
+   会导致图形绕左上角甩出去（同规范 5.0 折叠按钮的教训）。 */
+#devStatsRefresh.loading svg {
+  transform-origin: 50% 50%;
+  animation: ds-spin 0.9s var(--ease) infinite;
+}
+
+@keyframes ds-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ds-grid {
+  display: grid;
+  /* minmax(0, 1fr)：允许列被压缩到内容宽度以下，数值再长也不会顶破区块 */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 0.5px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.ds-grid[hidden] {
+  display: none;
+}
+
+.ds-cell {
+  min-width: 0;
+  padding: 12px 15px 11px;
+  border-left: 0.5px solid var(--line-faint);
+  border-top: 0.5px solid var(--line-faint);
+  transition: background 0.12s var(--ease);
+}
+
+/* 悬停只给极轻的底色，保持面板纯平、不加阴影 */
+.ds-cell:hover {
+  background: var(--hover);
+}
+
+.ds-cell:nth-child(3n + 1) {
+  border-left: 0;
+}
+
+.ds-cell:nth-child(-n + 3) {
+  border-top: 0;
+}
+
+/* 卡头：图标 + 口径名。图标给一点强调色底，是区块内唯一有色彩的区域，
+   让六张卡在纯平面上有视觉落点，又不至于变成六块彩色贴纸。 */
+.ds-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ds-glyph {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-1);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ds-glyph svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ds-label {
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 主数值行：数值靠左，涨跌徽标靠右，两者同一基线 */
+.ds-value-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.ds-value {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--w-lg);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-unit {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+/* 涨跌徽标。
+   颜色是语义色而非装饰：按需求涨=红、跌=绿。箭头方向同时编码方向，
+   所以色觉障碍用户不依赖颜色也能读懂。 */
+.ds-trend {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px 1px 3px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-md);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  line-height: 1.35;
+}
+
+.ds-trend svg {
+  width: 11px;
+  height: 11px;
+  flex: 0 0 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ds-trend.up {
+  color: var(--trend-up);
+  background: var(--trend-up-soft);
+}
+
+.ds-trend.down {
+  color: var(--trend-down);
+  background: var(--trend-down-soft);
+}
+
+.ds-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 加载中：占位符置灰，卡片尺寸不变，刷新时不闪布局 */
+.ds-cell.pending .ds-value,
+.ds-cell.pending .ds-sub {
+  color: var(--text-3);
+  opacity: 0.55;
+}
+
+.ds-cell.pending .ds-glyph {
+  background: transparent;
+  color: var(--text-3);
+  opacity: 0.5;
+}
+
+/* 状态行（未登录 / 出错）：与指标区互斥，同一处只出现一种 */
+.ds-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 0.5px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--panel);
+}
+
+.ds-status[hidden] {
+  display: none;
+}
+
+.ds-status-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.ds-status-icon svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 出错时图标改用危险色：这是全站唯一允许的额外色相（语义色） */
+.ds-status.error .ds-status-icon {
+  color: var(--danger);
+}
+
+.ds-status-body {
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.ds-note {
+  margin-top: 9px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+/* 没有数据说明时不留空行，否则未登录 / 出错态会多出一段空白 */
+.ds-note:empty {
+  display: none;
+}
+
+@media (max-width: 940px) {
+  .ds-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ds-cell:nth-child(3n + 1) {
+    border-left: 0.5px solid var(--line-faint);
+  }
+
+  .ds-cell:nth-child(2n + 1) {
+    border-left: 0;
+  }
+
+  .ds-cell:nth-child(-n + 3) {
+    border-top: 0.5px solid var(--line-faint);
+  }
+
+  .ds-cell:nth-child(-n + 2) {
+    border-top: 0;
+  }
+}
+
 /* 最近条目 */
 .recents {
   display: flex;
@@ -438,7 +717,10 @@
 
 /* 热重载键位捕获 */
 .keycap-input {
-  width: 108px;
+  /* 最小 108px 容纳 F8 / Esc 这类短标签；长标签（Page Down、Scroll Lock）
+     按内容伸展，不裁字。上限 148px 避免挤压左侧说明文字。 */
+  min-width: 108px;
+  max-width: 148px;
   height: 30px;
   display: inline-flex;
   align-items: center;
@@ -451,6 +733,9 @@
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: border-color 0.12s var(--ease), box-shadow 0.12s var(--ease),
     color 0.12s var(--ease);
 }
@@ -568,6 +853,90 @@
   font-size: var(--fs-xs);
   color: var(--text-3);
   line-height: 1.6;
+}
+
+/* ---------- 模板页 ----------
+   复用 .grid-cards / .pcard 体系（契约 6.2），这里只补模板卡特有的两处：
+   来源徽标与右上角「内置」小标。卡片本身仍是纯平面 + 0.5px 描边，不加阴影。
+   ------------------------------------------------------------ */
+
+/* 来源徽标：靠 0.5px 描边区分，不用四种底色。
+   只有一个强调色，若给每个来源上色就变成四色贴纸，与 4.1 的单一强调色规则冲突。 */
+.tcard-source {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border: 0.5px solid var(--line-strong);
+  /* 同心圆公式 R_inner = max(0, R_outer - padding)：卡片 r-3=9px、内边距 11~13px
+     相减为 0，内层若也取 r-3 会与外角不平行（视觉上像被压扁）。
+     徽标是高度 19px 的小胶囊，直接取 r-pill 让两端半圆，与卡片外角各自成立。 */
+  border-radius: var(--r-pill);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+/* 内置小标固定在右上角，位置与项目卡的置顶图钉一致 */
+.tcard-builtin {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+/* 卡片留出右上角小标的位置，避免标题钻到小标底下 */
+.tcard .pcard-top {
+  padding-right: 34px;
+}
+
+/* 损坏模板：只降文字对比度并给虚线描边，不用危险色铺底——
+   条目本身是「记录还在、文件没了」的中性事实，不是错误警报。 */
+.tcard.broken {
+  border-style: dashed;
+}
+
+.tcard.broken .pcard-title {
+  color: var(--text-2);
+}
+
+/* 「文件缺失」标红：这是本卡唯一需要行动的信号。
+   不要把来源徽标一起标红——来源（导入/来自项目）是历史事实，与损坏无关，
+   标红会让人误以为「导入来的模板都不可靠」。 */
+.tcard-missing {
+  color: var(--danger);
+}
+
+/* 删除按钮：常驻可见而不是 hover 才出现。
+   模板删除是低频但不可逆的操作，藏在悬停态里会让人找不到；
+   项目卡的「开发测试」是高频入口，才用悬停浮现。 */
+.tcard-remove {
+  color: var(--text-3);
+}
+
+.tcard-remove:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+/* 从项目生成的来源提示：目录名 + 完整路径两段，中间用 0.5px 细线。
+   路径可能很长，两段都按可截断处理，避免把弹窗撑宽。 */
+#tpProjectHint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+#tpProjectHint .truncate {
+  min-width: 0;
+}
+
+#tpProjectHint .truncate:last-child {
+  font-family: var(--font-mono);
+  color: var(--text-3);
 }
 
 /* ---------- 日志窗口 ---------- */

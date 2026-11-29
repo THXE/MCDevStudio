@@ -63,12 +63,38 @@ export const api = {
   stopTest: () => call('test.stop'),
   testStatus: () => call('test.status'),
 
+  // ── 热重载 ──
+  hotReloadStatus: () => call('hotreload.status'),
+  hotReloadCleanup: () => call('hotreload.cleanup'),
+
   // ── 日志 ──
   logHistory: () => call('log.history'),
   logSince: (seq) => call('log.since', { seq }),
   logClear: () => call('log.clear'),
-  logCount: () => call('log.count')
+  logCount: () => call('log.count'),
+
+  // ── 模板 ──
+  // 走主进程的 template:* 通道（docs/模板系统.md 第五节），不走 core:invoke：
+  // 解压 zip 与文件对话框只有在主进程能做，且项目根目录识别统一归内核，前端不掺和。
+  // 这里返回的是结构化结果，不做二次包装。
+  listTemplates: () => callTemplate('list'),
+  chooseTemplateZip: () => callTemplate('chooseZip'),
+  probeTemplate: (path) => callTemplate('probe', { path }),
+  importTemplate: (payload) => callTemplate('import', payload),
+  createTemplateFromProject: (payload) => callTemplate('fromProject', payload),
+  removeTemplate: (id) => callTemplate('remove', { id })
 };
+
+/** 主进程模板通道；通道未注入时给出与内核不可用同语义的错误 */
+async function callTemplate(method, params) {
+  const bridge = window.mcdev && window.mcdev.template;
+  if (!bridge) {
+    const error = new Error('模板功能不可用：主进程未就绪');
+    error.kind = 'Unavailable';
+    throw error;
+  }
+  return bridge[method](params);
+}
 
 /** 把内核错误转成用户可读文案 */
 export function describeError(error) {

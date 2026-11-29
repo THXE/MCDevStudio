@@ -44,8 +44,13 @@ pub fn route(req: Request) -> AppResult<Value> {
                 if let Some(v) = patch.get("autoCheckGames").and_then(Value::as_bool) {
                     cfg.auto_check_games = v;
                 }
-                if let Some(v) = patch.get("hotReloadKey").and_then(Value::as_u64) {
-                    cfg.hot_reload_key = v as u16;
+                if let Some(v) = patch.get("hotReloadKey") {
+                    // 键码直接存进配置，写错会让游戏内永远匹配不上按键，
+                    // 所以在这里做一次校验：必须是合法虚拟键码（见 config）。
+                    let code = v
+                        .as_u64()
+                        .ok_or_else(|| AppError::invalid("热重载按键必须是数字键码"))?;
+                    cfg.hot_reload_key = crate::config::validate_hot_reload_key(code)?;
                 }
                 if let Some(v) = patch.get("theme").and_then(Value::as_str) {
                     cfg.theme = v.to_string();
@@ -160,7 +165,7 @@ pub fn route(req: Request) -> AppResult<Value> {
             let display_name = req.str_param("displayName")?;
             let folder_name = req.str_param("folderName")?;
             let namespace = req.str_param("namespace")?;
-            // PRD 5.2：类型（模组/地图）与模板（空白/物品扩展/方块包）
+            // PRD 5.2：类型（模组/地图）；模板不再是固定枚举，而是模板系统里的一个 id
             let kind = req
                 .opt_str("type")
                 .filter(|s| !s.is_empty())
@@ -168,9 +173,17 @@ pub fn route(req: Request) -> AppResult<Value> {
             if kind != "mod" && kind != "map" {
                 return Err(AppError::invalid("项目类型只能是 mod 或 map"));
             }
-            let template = project::ProjectTemplate::parse(
-                &req.opt_str("template").unwrap_or_default(),
-            );
+
+            // 任何项目都必须基于模板创建（docs/模板系统.md 4.6）。
+            // 这里不接受旧的 blank/item/block 字符串：那些值不在模板 id 空间里，
+            // 静默当成内置模板会把「模板已被删除」伪装成「用了空白模板」。
+            let template_id = req
+                .opt_str("templateId")
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| AppError::invalid("请先选择模板"))?;
+            let builtin_root = req.opt_str("builtinRoot").filter(|s| !s.is_empty());
+
             let root = req
                 .opt_str("root")
                 .filter(|s| !s.is_empty())
@@ -180,17 +193,27 @@ pub fn route(req: Request) -> AppResult<Value> {
                 })
                 .ok_or_else(|| AppError::invalid("请先选择项目存放位置"))?;
 
-            let target = project::scaffold_project(
-                &PathBuf::from(&root),
-                &folder_name,
+            // 名字与命名空间先校验，避免在磁盘上建了一半才发现参数非法
+            project::validate_folder_name(&folder_name)?;
+            project::validate_namespace(&namespace)?;
+
+            let builtin_path = builtin_root.as_ref().map(PathBuf::from);
+            let (template_dir, project_root_name) =
+                crate::template::resolve_template(&template_id, builtin_path.as_deref())?;
+
+            let target = PathBuf::from(&root).join(&folder_name);
+            crate::template::instantiate_template(
+                &template_dir,
+                &project_root_name,
+                &target,
                 &display_name,
+                &folder_name,
                 &namespace,
-                template,
             )?;
 
             let mut record = project::inspect_project_dir(&target, &namespace, &display_name)?;
             record.kind = kind;
-            record.template = template.as_str().to_string();
+            record.template = template_id;
 
             let mut registry = project::load_registry()?;
             registry.projects.push(record.clone());
@@ -324,6 +347,44 @@ pub fn route(req: Request) -> AppResult<Value> {
             Ok(serde_json::to_value(snapshot)?)
         }
 
+        // ── 模板 ──
+        //
+        // 模板系统取代了原来的「新建项目脚手架」：任何项目都从模板实例化而来
+        // （docs/模板系统.md）。zip 解压在主进程（内核零依赖没有 zip 库），
+        // 这里只做校验、转正、生成与实例化。
+        "template.list" => {
+            let builtin_root = req.opt_str("builtinRoot").filter(|s| !s.is_empty());
+            let path = builtin_root.as_ref().map(PathBuf::from);
+            let list = crate::template::list_templates(path.as_deref())?;
+            Ok(json!({ "templates": list }))
+        }
+        "template.probe" => {
+            // 只读校验：不写注册表、不动目录。暂存目录的清理由主进程负责。
+            let staging = PathBuf::from(req.str_param("staging")?);
+            let probe = crate::template::probe_template_dir(&staging)?;
+            Ok(serde_json::to_value(probe)?)
+        }
+        "template.import" => {
+            let staging = PathBuf::from(req.str_param("staging")?);
+            let id = req.str_param("id")?;
+            let name = req.str_param("name")?;
+            let description = req.opt_str("description").unwrap_or_default();
+            let info = crate::template::import_template(&staging, &id, &name, &description)?;
+            Ok(serde_json::to_value(info)?)
+        }
+        "template.remove" => {
+            let id = req.str_param("id")?;
+            crate::template::remove_template(&id)?;
+            Ok(json!({ "removed": id }))
+        }
+        "template.fromProject" => {
+            let project_id = req.str_param("projectId")?;
+            let id = req.str_param("id")?;
+            let name = req.str_param("name")?;
+            let info = crate::template::create_from_project(&project_id, &id, &name)?;
+            Ok(serde_json::to_value(info)?)
+        }
+
         // ── 世界 ──
         "world.list" => {
             let registry = world::load_registry()?;
@@ -436,6 +497,10 @@ pub fn route(req: Request) -> AppResult<Value> {
                 .map_err(|e| AppError::invalid(format!("世界参数格式错误：{}", e)))?
                 .unwrap_or_default();
 
+            // 热重载键位与提示开关来自全局配置（PRD 6.4：在设置页配置），
+            // 不由前端逐次下发——否则两处状态会打架。
+            let cfg = config::load_config()?;
+
             let launch_req = LaunchRequest {
                 project_id: project_id.clone(),
                 game_id: game_id.clone(),
@@ -463,10 +528,11 @@ pub fn route(req: Request) -> AppResult<Value> {
                             .collect()
                     })
                     .unwrap_or_default(),
+                reload_key: cfg.hot_reload_key,
+                reload_notify: cfg.reload_notify,
             };
 
             // 登录 token 与 user_id 先读配置；未登录时用占位值保证可启动本地测试
-            let cfg = config::load_config()?;
             let (token, user_id) = crate::auth::session_credentials(&cfg);
 
             // 两个服务各占一个端口；session 内部会真正 bind 并返回实际端口
@@ -499,6 +565,9 @@ pub fn route(req: Request) -> AppResult<Value> {
                 // 注入失败原因：前端据此提示「模组没加载」，不再静默
                 "packFailures": outcome.pack_failures,
                 "injectedPacks": outcome.injected_packs,
+                // 热重载辅助包是否就位 + 本次生效的键码
+                "hotReloadReady": outcome.hot_reload_ready,
+                "hotReloadKey": outcome.hot_reload_key,
             }))
         }
         "test.stop" => {
@@ -506,6 +575,33 @@ pub fn route(req: Request) -> AppResult<Value> {
             Ok(json!({ "stopped": true }))
         }
         "test.status" => Ok(session::status()),
+
+        // ── 热重载 ──
+        //
+        // 游戏内的按键链路是「辅助行为包 → 引擎内部接口」，内核不参与。
+        // 这里只提供两个查询/运维入口：辅助包是否已部署、如何清除残留。
+        "hotreload.status" => {
+            let cfg = config::load_config()?;
+            let path = crate::hotreload::aux_pack_path();
+            let deployed = path.as_ref().map(|p| p.is_dir()).unwrap_or(false);
+            Ok(json!({
+                "ready": deployed,
+                "path": path.map(|p| p.to_string_lossy().to_string()),
+                "reloadKey": cfg.hot_reload_key,
+                "notify": cfg.reload_notify,
+                "running": session::is_running(),
+            }))
+        }
+        "hotreload.cleanup" => {
+            // 只在没有测试会话时清理：运行中删辅助包会让本次会话的按键失效
+            if session::is_running() {
+                return Err(AppError::conflict(
+                    "测试正在运行，热重载辅助包不能清理，请先停止测试",
+                ));
+            }
+            crate::hotreload::remove_aux_pack();
+            Ok(json!({ "removed": true }))
+        }
 
         // ── 日志 ──
         "log.history" => {

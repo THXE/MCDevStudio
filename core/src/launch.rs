@@ -101,6 +101,21 @@ pub struct LaunchRequest {
     /// 空表示只加载当前项目。
     #[serde(default)]
     pub mod_project_ids: Vec<String>,
+    /// 热重载按键码（PRD 6.4）。由 route 从全局配置取，前端不单独传。
+    #[serde(default = "default_reload_key")]
+    pub reload_key: u16,
+    /// 重载后是否在游戏内提示（PRD 6.4）
+    #[serde(default = "default_true")]
+    pub reload_notify: bool,
+}
+
+fn default_reload_key() -> u16 {
+    // F8，与 Config::default() 的 hot_reload_key 一致
+    119
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_skin() -> String {
@@ -304,6 +319,49 @@ pub struct InjectedPack {
     pub uuid: String,
     pub version: Vec<i32>,
     pub is_behavior: bool,
+    /// 该包所属的**组件根目录**（项目根，即包含 `BP` / `RP` 的那一层）。
+    ///
+    /// 热重载 `updata_all` 要的正是这一层，见 [`hot_reload_roots`]。
+    /// 直接取自注入来源的 `project_path`，不靠反查文件系统——
+    /// junction 的 `canonicalize` 在链接失效时拿不到目标，反推会错。
+    pub component_root: PathBuf,
+}
+
+/// 收集热重载 `updata_all` 需要的**组件根目录**。
+///
+/// ## 为什么是组件根，而不是包目录
+///
+/// 从 `Game.py` 的 `_MODULE_FILE`（与 `updata_all` 共用同一套推导）可以看出扫描口径：
+///
+/// ```python
+/// subDirs = [join(root, sub) for sub in listdir(root) if isdir(root, sub)]
+/// path = join(subDir, moduleName.replace(".", "/") + ".py")
+/// ```
+///
+/// 即：先列出 `root` 的**直接子目录**，再把「模块名转路径」拼在其后。
+/// ModSDK 的模块 `__file__` 形如 `ChickenScript.modMain`，转换后是
+/// `ChickenScript/modMain.py`，所以：
+///
+/// - 传组件根（`...\Chicken`）：拼成 `BP\ChickenScript\modMain.py` ✅
+/// - 传包目录（`...\Chicken\BP`）：拼成 `BP\ChickenScript\ChickenScript\modMain.py` ❌ 多一层
+///
+/// 传错层级的后果是**所有模块都判定为「未变化」，按键只提示 nochange**，
+/// 且不报任何错——这是实际踩过的坑，也是最难定位的地方。
+///
+/// 只取行为包：Python 脚本只会放在行为包里，资源包目录里没有可重载的模块。
+pub fn hot_reload_roots(injected: &InjectedPacks) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+
+    for pack in injected.packs.iter().filter(|pack| pack.is_behavior) {
+        if pack.component_root.as_os_str().is_empty() {
+            continue;
+        }
+        if !roots.iter().any(|known| known == &pack.component_root) {
+            roots.push(pack.component_root.clone());
+        }
+    }
+
+    roots
 }
 
 /// 注入结果：按包类型分开。
@@ -319,12 +377,26 @@ pub struct InjectedPacks {
     pub packs: Vec<InjectedPack>,
     /// 注入失败的原因。非空时随 test.start 返回给前端，让「模组没加载」不再静默。
     pub failures: Vec<String>,
+    /// 热重载辅助包（未部署时为 None）。
+    ///
+    /// 它同样要写进世界包清单，游戏才会加载它；但不进 `packs` 列表，
+    /// 因为它不是用户项目的包，前端不该把它显示成「已加载的模组」之一。
+    pub aux_pack: Option<InjectedPack>,
 }
 
 impl InjectedPacks {
     /// 注入成功的目标目录名（junction 名），用于前端展示
     pub fn injected_dir_names(&self) -> Vec<String> {
         self.packs.iter().map(|p| p.dir_name.clone()).collect()
+    }
+
+    /// 写世界包清单时要覆盖的全部包（用户包 + 热重载辅助包）
+    fn all_for_manifest(&self) -> Vec<&InjectedPack> {
+        let mut list: Vec<&InjectedPack> = self.packs.iter().collect();
+        if let Some(aux) = &self.aux_pack {
+            list.push(aux);
+        }
+        list
     }
 }
 
@@ -518,6 +590,8 @@ pub fn inject_packs(sources: &[InjectSource]) -> InjectedPacks {
                     uuid: meta.uuid,
                     version: meta.version,
                     is_behavior,
+                    // 组件根 = 注入来源的项目根（含 BP / RP 的那一层）
+                    component_root: source.project_path.clone(),
                 });            } else {
                 result
                     .failures
@@ -653,11 +727,14 @@ impl CreateNoWindow for std::process::Command {
 ///
 /// uuid 直接取自注入阶段成功建立的链接，不再遍历项目目录按目录名反查——
 /// 反查在「两个项目同名包目录」或「manifest 改动后注册表失配」时会错。
+///
+/// **热重载辅助包也写在这里**：它必须被游戏当普通 Addon 加载才会有 Python
+/// 执行体；只是把目录扔到 `behavior_packs\` 下不写清单，游戏不会加载它。
 fn write_world_pack_manifests(world_dir: &Path, injected: &InjectedPacks) -> AppResult<()> {
     let mut behavior = Vec::new();
     let mut resource = Vec::new();
 
-    for pack in &injected.packs {
+    for pack in injected.all_for_manifest() {
         let entry = json!({ "pack_id": pack.uuid, "version": pack.version });
         if pack.is_behavior {
             behavior.push(entry);
@@ -773,9 +850,14 @@ pub struct Prepared {
     pub pack_failures: Vec<String>,
     /// 成功注入的包目录名
     pub injected_packs: Vec<String>,
+    /// 热重载辅助包是否成功部署。
+    ///
+    /// 失败不阻断启动：模组照常加载，只是游戏内按键不会生效。
+    /// 原因会进日志，让「怎么按都没反应」有据可查。
+    pub hot_reload_ready: bool,
 }
 
-/// 准备一次启动：写 level.dat、写清单、装模组、生成极简配置。
+/// 准备一次启动：写 level.dat、写清单、装模组、部署热重载辅助包、生成极简配置。
 ///
 /// `sources` 是「当前项目 + 附加模组项目」的注入来源列表——
 /// PRD 6.2 要求开发测试可勾选其它模组项目一起加载。
@@ -788,7 +870,41 @@ pub fn prepare(
     launcher_port: u16,
     log_port: u16,
 ) -> AppResult<Prepared> {
-    let injected = inject_packs(sources);
+    let mut injected = inject_packs(sources);
+
+    // ── 0. 部署热重载辅助包（必须在写世界清单之前）──
+    //
+    // 它要被写进 `world_behavior_packs.json` 才会被游戏加载；部署失败只降级，
+    // 不影响本次启动——按键不生效总好过连游戏都开不起来。
+    let aux_config = crate::hotreload::AuxConfig {
+        target_dirs: hot_reload_roots(&injected)
+            .into_iter()
+            .filter(|p| p.is_dir())
+            .collect(),
+        reload_key: req.reload_key,
+        notify: req.reload_notify,
+    };
+    match crate::hotreload::install_aux_pack(&aux_config) {
+        Ok(pack) => {
+            crate::logbuf::push(
+                "system",
+                &format!(
+                    "热重载辅助包已部署：按键 {}，组件根目录 {} 个",
+                    req.reload_key,
+                    aux_config.target_dirs.len()
+                ),
+            );
+            injected.aux_pack = Some(pack);
+        }
+        Err(err) => {
+            // 降级：明确写日志，不静默
+            crate::logbuf::push(
+                "system",
+                &format!("热重载辅助包部署失败，游戏内按键将不可用：{}", err.message),
+            );
+        }
+    }
+    let hot_reload_ready = injected.aux_pack.is_some();
 
     // 世界目录
     let world_dir = prepare_world_dir(&req.level_id, &req.world.name, game_exe)?;
@@ -852,6 +968,7 @@ pub fn prepare(
         world_dir,
         pack_failures: injected.failures.clone(),
         injected_packs: injected.injected_dir_names(),
+        hot_reload_ready,
     })
 }
 
@@ -938,6 +1055,8 @@ mod tests {
             fresh_world: true,
             world: WorldOptions::default(),
             mod_project_ids: Vec::new(),
+            reload_key: default_reload_key(),
+            reload_notify: default_true(),
         }
     }
 
@@ -1025,5 +1144,107 @@ mod tests {
         let merged2 = merge_options_txt("a:1\n", &[("newkey".to_string(), "on".to_string())]);
         assert!(merged2.contains("newkey:on"));
         assert!(merged2.ends_with('\n'));
+    }
+
+    /// 热重载必须拿到**组件根目录**，而不是包目录。
+    ///
+    /// 这条断言防的是实际踩过的坑：传包目录时 `updata_all` 会把模块名拼成
+    /// `<包>\<脚本文件夹>\<脚本文件夹>\<模块>.py`（多一层），于是所有模块都被
+    /// 判定为未变化，游戏内只提示 `nochange`，且**不报任何错**。
+    #[test]
+    fn hot_reload_roots_point_at_component_root() {
+        let component = PathBuf::from("C:\\Users\\dev\\Desktop\\opp");
+        let injected = InjectedPacks {
+            packs: vec![InjectedPack {
+                dir_name: "BP".to_string(),
+                uuid: "u".to_string(),
+                version: vec![1, 0, 0],
+                is_behavior: true,
+                component_root: component.clone(),
+            }],
+            ..Default::default()
+        };
+
+        let roots = hot_reload_roots(&injected);
+        assert_eq!(roots, vec![component.clone()], "扫描根必须是组件根目录");
+
+        // 反向断言：不能是包目录（这是 bug 形态）
+        assert_ne!(roots[0], component.join("BP"), "扫描根不能是包目录");
+    }
+
+    /// 同一项目的多个行为包只产出一个扫描根（组件根相同要合并）。
+    #[test]
+    fn hot_reload_roots_deduplicate_by_component() {
+        let component = PathBuf::from("C:\\Users\\dev\\Desktop\\opp");
+        let injected = InjectedPacks {
+            packs: vec![
+                InjectedPack {
+                    dir_name: "packA".to_string(),
+                    uuid: "a".to_string(),
+                    version: vec![1, 0, 0],
+                    is_behavior: true,
+                    component_root: component.clone(),
+                },
+                InjectedPack {
+                    dir_name: "packB".to_string(),
+                    uuid: "b".to_string(),
+                    version: vec![1, 0, 0],
+                    is_behavior: true,
+                    component_root: component.clone(),
+                },
+            ],
+            ..Default::default()
+        };
+
+        assert_eq!(hot_reload_roots(&injected).len(), 1, "同组件只扫一次");
+    }
+
+    /// 不同项目各自一个扫描根（附加模组项目也要能重载）。
+    #[test]
+    fn hot_reload_roots_keep_distinct_components() {
+        let injected = InjectedPacks {
+            packs: vec![
+                InjectedPack {
+                    dir_name: "BP".to_string(),
+                    uuid: "a".to_string(),
+                    version: vec![1, 0, 0],
+                    is_behavior: true,
+                    component_root: PathBuf::from("C:\\proj\\one"),
+                },
+                InjectedPack {
+                    dir_name: "BP_two".to_string(),
+                    uuid: "b".to_string(),
+                    version: vec![1, 0, 0],
+                    is_behavior: true,
+                    component_root: PathBuf::from("C:\\proj\\two"),
+                },
+            ],
+            ..Default::default()
+        };
+
+        let roots = hot_reload_roots(&injected);
+        assert_eq!(roots.len(), 2);
+        assert!(roots.contains(&PathBuf::from("C:\\proj\\one")));
+        assert!(roots.contains(&PathBuf::from("C:\\proj\\two")));
+    }
+
+    /// 资源包不参与脚本重载：Python 只在行为包里。
+    #[test]
+    fn hot_reload_roots_ignore_resource_packs() {
+        let injected = InjectedPacks {
+            packs: vec![InjectedPack {
+                dir_name: "RP".to_string(),
+                uuid: "r".to_string(),
+                version: vec![1, 0, 0],
+                is_behavior: false,
+                component_root: PathBuf::from("C:\\proj\\one"),
+            }],
+            ..Default::default()
+        };
+
+        assert!(
+            hot_reload_roots(&injected).is_empty(),
+            "资源包不应产出扫描根"
+        );
     }
 }

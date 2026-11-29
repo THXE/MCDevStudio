@@ -80,5 +80,27 @@ contextBridge.exposeInMainWorld('mcdev', {
       ipcRenderer.on('download:progress', listener);
       return () => ipcRenderer.removeListener('download:progress', listener);
     }
+  },
+
+  /**
+   * 开发者平台数据概览。契约见 docs/开发者数据.md 3.1。
+   * 永不 reject：结果由 state（ok/expired/error）表达，界面不需要 try/catch。
+   */
+  devstats: {
+    overview: () => ipcRenderer.invoke('devstats:overview')
+  },
+
+  /**
+   * 模板。契约见 docs/模板系统.md 第五节。
+   * 除 list/probe 外都 reject 语义：失败时界面需要提示具体原因（例如包结构不合法）。
+   * probe 是例外：它永不 reject，失败原因放在 errorMessage 里，供导入前预检直接展示。
+   */
+  template: {
+    list: () => ipcRenderer.invoke('template:list'),
+    chooseZip: () => ipcRenderer.invoke('template:chooseZip'),
+    probe: (payload) => ipcRenderer.invoke('template:probe', payload),
+    import: (payload) => ipcRenderer.invoke('template:import', payload),
+    fromProject: (payload) => ipcRenderer.invoke('template:fromProject', payload),
+    remove: (payload) => ipcRenderer.invoke('template:remove', payload)
   }
 });

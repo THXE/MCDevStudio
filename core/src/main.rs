@@ -7,6 +7,7 @@ mod download;
 mod error;
 mod game;
 mod hash;
+mod hotreload;
 mod launch;
 mod leveldata;
 mod launcher_server;
@@ -16,6 +17,7 @@ mod project;
 mod route;
 mod rpc;
 mod session;
+mod template;
 mod world;
 
 use std::io::{self, BufRead, Write};

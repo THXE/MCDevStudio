@@ -36,6 +36,8 @@ import {
 
 import { api, describeError } from './api.js';
 
+import { keyLabel, virtualKeyOf } from './keys.js';
+
 /* ============================================================
    校验规则（新建 / 导入 / 项目配置三处共用，避免各写一份）
    ============================================================ */
@@ -77,6 +79,17 @@ const state = {
   auth: { state: 'anonymous', user: null },
   config: { ...CONFIG },
 
+  // 开发者数据：来自开发者平台「数据概览」的只读快照。
+  // state 取主进程返回的 ok / expired / error，idle 表示还没拉过。
+  // 数据只用于首页展示，不参与任何业务判断。
+  devstats: {
+    state: 'idle',
+    message: '',
+    fetchedAt: 0,
+    overview: null,
+    loading: false
+  },
+
   // 开发测试表单
   test: {
     projectId: null,
@@ -112,6 +125,16 @@ const state = {
   // 当前正在运行的测试会话；null 表示没有测试在跑。
   // 由内核 test.status 回填，是「同一时间只允许一个测试」的界面依据。
   testSession: null,
+
+  // 模板列表：来自主进程 template:list（内核扫描内置目录 + 注册表）。
+  // 与 projects / games 一样是「读取 → 重渲染」的纯投影，不做本地缓存副本。
+  // templatesError 只表示这一次列表读取失败，与「模板本身损坏」是两件事：
+  // 后者表现为单条记录 packs 为空数组（契约 4.1 的正常返回形态）。
+  // templatesLoaded 区分「还没拉过」与「拉过确实为空」：boot() 会先同步渲染一次，
+  // 那一次若把空列表当结论，弹窗会短暂显示「请先导入模板」这种与事实不符的提示。
+  templates: [],
+  templatesError: '',
+  templatesLoaded: false,
 
   // 最近测试记录（真实事件到达后由 sidecar 推送）
   recentTests: []
@@ -362,6 +385,7 @@ function goPage(page) {
 
   if (page === 'home') renderHome();
   if (page === 'dev') renderProjects();
+  if (page === 'templates') renderTemplates();
   if (page === 'game') renderGames();
 
   // 切页时若下载弹窗还开着（或已关），把进度订阅收掉，避免监听泄漏
@@ -491,6 +515,894 @@ function renderHome() {
       ])
     );
   });
+
+  // 开发者数据：独立于上面的内核数据，走自己的通道，渲染逻辑内聚在 renderDevStats
+  renderDevStats();
+}
+
+/* ---------- 开发者数据 ---------- */
+
+/**
+ * 指标卡定义。
+ *
+ * 口径全部取自开发者平台「数据概览」，单位是钻石与下载次数，与人民币无关。
+ * `day*Diff` 在接口里是日增字段，界面按需求写「今日新增」，但不断言其统计口径，
+ * 也不使用需要额外解释的统计术语。
+ *
+ * `prevKey` 指明涨跌百分比的比较基准：
+ *   - 有 `prevKey` 的卡显示百分比徽标；基数为 0 时不显示（无基准不谈涨跌）
+ *   - 无 `prevKey` 的卡片不显示徽标，因为接口没有可比的同口径字段，
+ *     硬造一个（比如拿本月和上月总量的日均比）只会做出误导性结论。
+ *
+ * 注意：主数值字段（`day*Diff`）本身就是「相对上一日的增量」，天然可能为负。
+ * 因此徽标只给**百分比**，绝不重复绝对差额——否则负数时界面上会出现两个负号，
+ * 且两个数字看起来像两回事，实际是同一个量。
+ */
+const DEVSTATS_METRICS = [
+  {
+    label: '今日新增收益',
+    unit: '钻石',
+    key: 'dayDiamondDiff',
+    icon: 'i-diamond',
+    // 增量字段：接口值可正可负，展示绝对值，方向交给徽标
+    signed: true,
+    subs: [
+      { key: 'yesterdayDiamond', label: '昨日' },
+      { key: 'days14AverageDiamond', label: '14 日均' }
+    ]
+  },
+  {
+    label: '今日新增下载',
+    unit: '次',
+    key: 'dayDownloadDiff',
+    icon: 'i-download',
+    signed: true,
+    subs: [
+      { key: 'yesterdayDownload', label: '昨日' },
+      { key: 'days14AverageDownload', label: '14 日均' }
+    ]
+  },
+  {
+    label: '本月收益',
+    unit: '钻石',
+    key: 'thisMonthDiamond',
+    icon: 'i-diamond',
+    subs: [{ key: 'lastMonthDiamond', label: '上月' }]
+  },
+  {
+    label: '本月下载',
+    unit: '次',
+    key: 'thisMonthDownload',
+    icon: 'i-download',
+    subs: [{ key: 'lastMonthDownload', label: '上月' }]
+  },
+  {
+    label: '上月收益',
+    unit: '钻石',
+    key: 'lastMonthDiamond',
+    icon: 'i-diamond',
+    // 上月没有同口径的「上上月」字段，这里给一个近期参考量并标清口径
+    subs: [{ key: 'days14TotalDiamond', label: '近 14 日合计' }]
+  },
+  {
+    label: '上月下载',
+    unit: '次',
+    key: 'lastMonthDownload',
+    icon: 'i-download',
+    subs: [{ key: 'days14TotalDownload', label: '近 14 日合计' }]
+  }
+];
+
+/**
+ * 数值展示：千分位分组。
+ *
+ * 单位是钻石与下载次数，都是整数，接口契约保证 14 个字段均为有限数字，
+ * 因此这里不再做类型判断，只负责分组显示，方便一眼读出量级。
+ */
+function formatMetricValue(value) {
+  return value.toLocaleString('en-US');
+}
+
+/**
+ * 增量类指标的展示值：取绝对值，方向交给徽标。
+ *
+ * `day*Diff` 是「相对上一日的增量」，本身可正可负。直接显示 -479 有两个问题：
+ *   1. 用户会以为是「负的收益」，而它实际是「收益减少了 479」；
+ *   2. 与右侧方向徽标并排时，同一件事被表达了两遍，还叠出两个负号
+ *      （实测截图里就是 `-479 钻石   ↘ -479`）。
+ *
+ * 所以主数值只负责「变动了多少」，方向由箭头 + 颜色 + 百分比徽标承担。
+ * 非增量类指标（本月/上月总量）恒为非负，直接原样显示。
+ *
+ * @param {number} value 接口原值
+ * @param {object} metric 指标定义
+ * @returns {number} 用于展示的非负值
+ */
+function displayMetricValue(value, metric) {
+  return metric.signed ? Math.abs(value) : value;
+}
+
+/**
+ * 增量字段的方向徽标。
+ *
+ * 只表达方向，**不给百分比**。原因：`day*Diff` 是「相对上一日的增量」，
+ * 它没有可靠的百分比基准——
+ *   - 分母用昨日总量：昨日为 0 时除不了，非 0 时算出的比例与「变动幅度」无关；
+ *   - 分母用 14 日均增量：两者常是同一个数（实测 479 / 479 → 「100.0%」），
+ *     这个百分比是巧合，毫无意义。
+ *
+ * 所以增量卡只给箭头 + 颜色，把「增加 / 减少」说清楚即可，不编造比例。
+ */
+function buildSignedTrend(current) {
+  if (!Number.isFinite(current) || current === 0) return null;
+  return { dir: current > 0 ? 'up' : 'down', pct: null };
+}
+
+/**
+ * 涨跌指示数据。
+ *
+ * 徽标只表达**方向**，绝对值由左侧主数值承担，两者分工不重叠。
+ *
+ * 两种来源：
+ *   - `signed` 指标（今日新增）：方向来自主数值自身的正负，不需要基准，
+ *     也不给百分比（理由见 buildSignedTrend 注释）。
+ *   - 其余指标：拿主数值与 `prevKey` 比；基数为 0（或无 prevKey）时不显示，
+ *     没有基准就谈不上涨跌。
+ *
+ * @param {object} overview 概览数据
+ * @param {object} metric 指标定义
+ * @returns {{dir: 'up'|'down', pct: number|null}|null}
+ */
+function buildTrend(overview, metric) {
+  const current = overview[metric.key];
+  if (metric.signed) return buildSignedTrend(current);
+
+  if (!metric.prevKey) return null;
+  const previous = overview[metric.prevKey];
+  if (!(previous > 0)) return null;
+  const diff = current - previous;
+  if (!Number.isFinite(diff) || diff === 0) return null;
+  return { dir: diff > 0 ? 'up' : 'down', pct: (diff / previous) * 100 };
+}
+
+/**
+ * 涨跌徽标：箭头 + 百分比（有基准时）。
+ *
+ * 箭头方向与颜色同时编码，不只靠颜色：色觉障碍用户仍能从箭头读出方向。
+ * 徽标带 title 与 aria-label，悬停与读屏都能拿到完整说明。
+ */
+function renderTrendBadge(trend) {
+  const up = trend.dir === 'up';
+  const pctText = trend.pct === null ? '' : `${trend.pct.toFixed(1)}%`;
+  const spoken = pctText
+    ? `较对比基准${up ? '上涨' : '下降'}约 ${pctText}`
+    : `${up ? '上涨' : '下降'}`;
+
+  return el(
+    'span',
+    {
+      class: `ds-trend ${up ? 'up' : 'down'}`,
+      title: spoken,
+      'aria-label': spoken
+    },
+    [
+      icon(up ? '#i-trend-up' : '#i-trend-down'),
+      pctText ? el('span', { class: 'ds-trend-text', text: pctText }) : null
+    ]
+  );
+}
+
+/**
+ * 开发者数据快照 → 首页区块。
+ *
+ * 三种状态各有确定 UI，且互斥：
+ *   ok      → 6 张指标卡
+ *   加载中  → 同样的卡片骨架，数值位显示 --，尺寸不变（不闪布局）
+ *   expired → 一行说明 +「去登录」
+ *   error   → 一行错误说明 +「重试」，文案用主进程返回的 message
+ */
+function renderDevStats() {
+  const grid = $('#devStatsGrid');
+  const status = $('#devStatsStatus');
+  const updated = $('#devStatsUpdated');
+  const note = $('#devStatsNote');
+  const refresh = $('#devStatsRefresh');
+  if (!grid || !status) return;
+
+  const ds = state.devstats;
+  const signed = state.auth.state === 'signed';
+  const pending = ds.loading || (signed && ds.state === 'idle');
+
+  // 刷新按钮：请求期间转圈，且不接受重复点击
+  if (refresh) {
+    refresh.classList.toggle('loading', ds.loading);
+    refresh.toggleAttribute('aria-disabled', ds.loading);
+  }
+
+  // 时间说明：只在真有数据时给出，避免「上次更新」变成假信息
+  if (updated) {
+    if (ds.state === 'ok' && ds.fetchedAt) {
+      updated.textContent = `上次更新 ${timeAgo(new Date(ds.fetchedAt).toISOString())}`;
+    } else {
+      updated.textContent = ds.loading ? '更新中' : '--';
+    }
+  }
+
+  const showGrid = ds.state === 'ok' || pending;
+
+  grid.hidden = !showGrid;
+  status.hidden = showGrid;
+  grid.setAttribute('aria-busy', String(pending));
+
+  if (showGrid) {
+    grid.innerHTML = '';
+    DEVSTATS_METRICS.forEach((metric) => {
+      const hasData = Boolean(ds.overview);
+      // 增量字段取绝对值展示，方向由徽标表达，避免「-479 钻石」被读成负收益
+      const value = hasData
+        ? formatMetricValue(displayMetricValue(ds.overview[metric.key], metric))
+        : '--';
+      // 没有数据时副行也保留同样的「标签 占位符」，否则卡片高度会塌，
+      // 数据到达的瞬间整块内容向上跳一下。
+      const subs = metric.subs.map((sub) =>
+        el('span', {
+          text: `${sub.label} ${hasData ? formatMetricValue(ds.overview[sub.key]) : '--'}`
+        })
+      );
+
+      const trend = hasData ? buildTrend(ds.overview, metric) : null;
+
+      grid.append(
+        el('div', { class: `ds-cell${hasData ? '' : ' pending'}` }, [
+          // 卡头：图标 + 口径名，图标只做识别不做装饰，同一指标的收益/下载始终同形
+          el('div', { class: 'ds-head' }, [
+            el('span', { class: 'ds-glyph' }, [icon(`#${metric.icon}`)]),
+            el('span', { class: 'ds-label', text: metric.label })
+          ]),
+          // 主数值行：数值 + 单位，涨跌徽标贴在数值右侧
+          el('div', { class: 'ds-value-row' }, [
+            el('div', { class: 'ds-value' }, [
+              value,
+              hasData ? el('span', { class: 'ds-unit', text: metric.unit }) : null
+            ]),
+            trend ? renderTrendBadge(trend) : null
+          ]),
+          el('div', { class: 'ds-sub' }, subs)
+        ])
+      );
+    });
+  } else {
+    grid.innerHTML = '';
+
+    const isError = ds.state === 'error';
+    // 登录态与数据通道的凭据可以各自过期：账号还是 signed，但开发者平台的
+    // Cookie 失效时通道会单独回 expired。此时不能笼统说「登录后查看」，
+    // 那会让人以为没登录过，而实际要做的动作是重新登录。
+    const needRelogin = !isError && signed;
+    const text = isError
+      ? ds.message || '开发者数据拉取失败'
+      : needRelogin
+        ? ds.message || '开发者数据登录已失效，请重新登录'
+        : ds.message || '登录后查看开发者数据';
+
+    status.className = `ds-status${isError ? ' error' : ''}`;
+    status.innerHTML = '';
+    status.append(
+      el('span', { class: 'ds-status-icon' }, [icon(isError ? '#i-alert' : '#i-info')]),
+      el('span', { class: 'ds-status-body', text })
+    );
+
+    if (isError) {
+      status.append(
+        el('button', { class: 'btn sm', onclick: () => loadDevStats({ force: true }) }, ['重试'])
+      );
+    } else {
+      status.append(
+        el('button', { class: 'btn sm', onclick: () => openOverlay('modal-login') }, [
+          needRelogin ? '重新登录' : '去登录'
+        ])
+      );
+    }
+  }
+
+  // 数据来源说明只在真有数据（或正在取）时出现，没有数据时说明来源没有意义
+  if (note) {
+    note.textContent = showGrid ? '数据来自开发者平台数据概览，单位为钻石与下载次数。' : '';
+  }
+}
+
+/**
+ * 拉取开发者数据概览。
+ *
+ * 主进程/preload 尚未接上该通道时静默降级为未登录视图：不报错、不白屏。
+ * 契约规定该通道永不 reject，因此这里不再对返回结构做二次校验。
+ */
+async function loadDevStats({ force = false } = {}) {
+  const devstatsApi = window.mcdev?.devstats;
+
+  if (!devstatsApi || typeof devstatsApi.overview !== 'function') {
+    state.devstats = {
+      state: 'expired',
+      message: '',
+      fetchedAt: 0,
+      overview: null,
+      loading: false
+    };
+    renderDevStats();
+    return;
+  }
+
+  if (state.devstats.loading) return;
+  if (!force && state.devstats.state === 'ok') return;
+
+  state.devstats.loading = true;
+  renderDevStats();
+
+  try {
+    const payload = await devstatsApi.overview();
+    state.devstats = {
+      state: payload.state,
+      message: payload.message || '',
+      fetchedAt: payload.fetchedAt || 0,
+      overview: payload.overview || null,
+      loading: false
+    };
+  } catch (error) {
+    // 通道未注册或主进程异常时 invoke 会 reject，兜住以免首页一直停在加载态
+    state.devstats = {
+      state: 'error',
+      message: humanError(error),
+      fetchedAt: 0,
+      overview: null,
+      loading: false
+    };
+  }
+
+  renderDevStats();
+}
+
+function initDevStats() {
+  const refresh = $('#devStatsRefresh');
+  if (!refresh) return;
+  refresh.addEventListener('click', () => {
+    if (state.devstats.loading) return;
+    loadDevStats({ force: true });
+  });
+}
+
+/* ============================================================
+   模板页
+   ============================================================ */
+
+/** 来源徽标文案。source 只有三种（契约 3.2）：builtin / import / project */
+const TEMPLATE_SOURCE_LABEL = {
+  builtin: '内置',
+  import: '导入',
+  project: '来自项目'
+};
+
+/** 模板下拉里的来源后缀，与卡片徽标刻意分开写：下拉里带括号更易扫读 */
+const TEMPLATE_SOURCE_SUFFIX = {
+  builtin: '（内置）',
+  import: '（导入）',
+  project: '（来自项目）'
+};
+
+/** 内置模板 id 前缀；内核也用它判定不可删（契约 4.3） */
+const BUILTIN_TEMPLATE_PREFIX = 'builtin:';
+
+function isBuiltinTemplate(template) {
+  return template.source === 'builtin' || String(template.id).startsWith(BUILTIN_TEMPLATE_PREFIX);
+}
+
+/**
+ * 模板是否已损坏。
+ *
+ * 契约 4.1 明确 packs 可能是空数组：模板目录被用户在外部删掉或改坏时，
+ * 内核仍然返回该条目、只把 packs 置空，而不是跳过——跳过会让用户既看不到也删不掉，
+ * 坏记录会永远留在 templates.json 里。所以这是**正常返回形态**，不是加载失败：
+ * 界面必须显示成「文件缺失」并保住删除入口，不能显示成「0 个包」。
+ */
+function templateIsBroken(template) {
+  return !template.packs || template.packs.length === 0;
+}
+
+/** 包数量文案。坏模板单独给一句，不能落成「0 个包」 */
+function templatePackText(template) {
+  if (templateIsBroken(template)) return '文件缺失';
+  // 只报数量，不做「齐全 / 仅行为包」这类判断：卡片宽度只有 212px 起，
+  // 长文案会把 meta 行挤成两行；包的齐备性由实例化前的 discover_packs 兜底。
+  return `${template.packs.length} 个包`;
+}
+
+function templateOptionText(template) {
+  const suffix = TEMPLATE_SOURCE_SUFFIX[template.source] || '';
+  return `${template.name}${suffix}`;
+}
+
+/**
+ * 刷新模板列表。
+ *
+ * 写入类操作一律走「调用 → 重新拉取 → 重渲染」，与项目/游戏页同一套链路，
+ * 不在前端做增量修改——模板可否删除、packs 是否仍完整只有磁盘说了算。
+ */
+async function loadTemplates() {
+  try {
+    const result = await api.listTemplates();
+    state.templates = (result && result.templates) || [];
+    state.templatesError = '';
+  } catch (error) {
+    // 列表整体读取失败与「单条模板损坏」是两种形态，这里只处理前者：
+    // 清空列表并记住原因，页面上给可重试的提示，不假装「没有模板」。
+    state.templates = [];
+    state.templatesError = humanError(error);
+  }
+  state.templatesLoaded = true;
+  renderTemplates();
+  renderTemplateOptions();
+  const count = state.templates.length;
+  $('#navTemplateCount').textContent = String(count);
+  return state.templates;
+}
+
+function renderTemplates() {
+  const grid = $('#templateGrid');
+  const emptyHost = $('#templatesEmpty');
+  if (!grid || !emptyHost) return;
+
+  grid.innerHTML = '';
+  emptyHost.innerHTML = '';
+
+  const list = state.templates;
+  $('#templatesSub').textContent = `${list.length} 个模板`;
+  $('#navTemplateCount').textContent = String(list.length);
+
+  if (list.length === 0) {
+    // 读取失败优先说失败：此时「没有模板」是未知而非事实，
+    // 用空态文案会让用户以为模板真的都不见了。
+    if (state.templatesError) {
+      emptyHost.append(
+        el('div', { class: 'empty' }, [
+          el('div', { class: 'empty-icon' }, [icon('#i-alert')]),
+          el('div', { class: 'empty-title', text: '模板列表读取失败' }),
+          el('div', { class: 'empty-desc', text: state.templatesError }),
+          el('button', { class: 'btn', onclick: () => loadTemplates() }, ['重试'])
+        ])
+      );
+      return;
+    }
+
+    // 还没拉过时同样不能给「还没有模板」的结论
+    if (!state.templatesLoaded) {
+      emptyHost.append(
+        el('div', { class: 'empty' }, [
+          el('div', { class: 'empty-icon' }, [icon('#i-layers')]),
+          el('div', { class: 'empty-title', text: '正在读取模板列表' })
+        ])
+      );
+      return;
+    }
+
+    emptyHost.append(
+      el('div', { class: 'empty' }, [
+        el('div', { class: 'empty-icon' }, [icon('#i-layers')]),
+        el('div', { class: 'empty-title', text: '还没有模板' }),
+        el('div', {
+          class: 'empty-desc',
+          text: '导入一个模板包，或从已有项目生成'
+        }),
+        el('button', { class: 'btn primary', onclick: openTemplateImportModal }, [
+          '导入模板'
+        ])
+      ])
+    );
+    return;
+  }
+
+  list.forEach((template) => grid.append(buildTemplateCard(template)));
+}
+
+function buildTemplateCard(template) {
+  const builtin = isBuiltinTemplate(template);
+  const broken = templateIsBroken(template);
+
+  const meta = [];
+
+  // 内置模板右上角已经有「内置」小标，meta 里不再重复一次来源徽标，
+  // 否则同一张卡上「内置」出现两遍，还白占掉一行宽度。
+  if (!builtin) {
+    meta.push(
+      el('span', { class: 'tcard-source', text: TEMPLATE_SOURCE_LABEL[template.source] || template.source }),
+      el('span', { class: 'vsep' })
+    );
+  }
+
+  meta.push(el('span', { class: broken ? 'tcard-missing' : '', text: templatePackText(template) }));
+
+  // 创建时间只对导入/生成的模板有意义：内置模板没有 createdAt（契约 4.1 返回空串），
+  // 显示「—」会让人以为是数据缺失，直接不显示这一段。
+  if (!builtin && template.createdAt) {
+    meta.push(el('span', { class: 'vsep' }));
+    meta.push(el('span', { class: 'truncate', text: timeAgo(template.createdAt) }));
+  }
+
+  const card = el(
+    'article',
+    { class: 'pcard tcard' + (broken ? ' broken' : ''), 'data-template': template.id },
+    [
+      el('div', { class: 'pcard-top' }, [
+        el('div', { class: 'pcard-title', text: template.name }),
+        el('div', { class: 'pcard-meta' }, meta)
+      ]),
+      // 内置标识固定在右上角，与项目卡的置顶图钉同一位置、同一做法
+      builtin ? el('span', { class: 'tcard-builtin', text: '内置' }) : null,
+      // 删除入口只给非内置模板：内置模板随仓库分发、不可删（契约 3.1）
+      builtin
+        ? null
+        : el('div', { class: 'pcard-foot' }, [
+            el('button', {
+              class: 'btn xs tcard-remove',
+              title: broken ? '删除这条损坏的模板记录' : '删除模板',
+              onclick: (event) => {
+                event.stopPropagation();
+                confirmRemoveTemplate(template);
+              }
+            }, [icon('#i-trash'), '删除'])
+          ])
+    ]
+  );
+
+  return card;
+}
+
+/**
+ * 删除模板。
+ *
+ * 用危险样式（danger-solid）：模板删除会连同 `%LOCALAPPDATA%\MCDevStudio\templates\<id>`
+ * 整目录一起删掉，且模板不可导出、不可从别处找回，属于不可恢复操作。
+ * 这与「从列表移除」这类可逆操作的差别，必须在按钮颜色上就分开。
+ */
+function confirmRemoveTemplate(template) {
+  const broken = templateIsBroken(template);
+  askConfirm({
+    title: broken ? '删除损坏的模板记录' : '删除模板',
+    body: broken
+      ? `「${template.name}」的模板文件已缺失，这条记录留在列表里也无法使用。删除只会清掉这条登记与残留目录，不影响已创建的项目。`
+      : `将删除模板「${template.name}」，其模板目录会一并从磁盘删除，无法恢复。已用它创建的项目不受影响。`,
+    okLabel: '删除',
+    danger: true,
+    onOk: async () => {
+      try {
+        await api.removeTemplate(template.id);
+        await loadTemplates();
+        toast(`模板「${template.name}」已删除`);
+      } catch (error) {
+        toast(humanError(error), 'error');
+      }
+    }
+  });
+}
+
+/* ---------- 模板下拉（新建项目弹窗用） ---------- */
+
+/**
+ * 按 state.templates 填充新建项目弹窗的模板下拉。
+ *
+ * 首项固定为内置 `builtin:blank`（契约 6.3）：它保证「必须选模板」这个前提下
+ * 始终有一个合法默认值。若 list 里没有 builtin:blank（例如精简分发包不含内置模板），
+ * 就不硬塞一个不存在的 id——那会让创建必然失败，改为按实际列表排序。
+ */
+function renderTemplateOptions() {
+  const select = $('#npTemplate');
+  if (!select) return;
+
+  const previous = select.value;
+  select.innerHTML = '';
+
+  const list = [...state.templates].sort((a, b) => {
+    // 内置在前，其余按创建时间倒序（与内核 4.1 的排序口径一致，
+    // 前端再排一次是因为刷新后列表可能来自不同批次，顺序不该跳）
+    const ab = isBuiltinTemplate(a) ? 0 : 1;
+    const bb = isBuiltinTemplate(b) ? 0 : 1;
+    if (ab !== bb) return ab - bb;
+    return String(b.createdAt).localeCompare(String(a.createdAt));
+  });
+
+  list.forEach((template) => {
+    // 损坏的模板不能用来建项目：实例化必然在 discover_packs 校验那一步失败，
+    // 让它出现在可选项里只会制造一次注定失败的点击。
+    if (templateIsBroken(template)) return;
+    select.append(el('option', { value: template.id }, [templateOptionText(template)]));
+  });
+
+  if (select.options.length > 0) {
+    const preferred = list.find((item) => item.id === 'builtin:blank' && !templateIsBroken(item));
+    select.value = list.some((item) => item.id === previous && !templateIsBroken(item))
+      ? previous
+      : preferred
+        ? preferred.id
+        : select.options[0].value;
+  } else {
+    // 无可用模板时留一个不可选占位项：空 <select> 只剩箭头，
+    // 看起来像控件坏了，而不是「没有东西可选」。
+    select.append(el('option', { value: '', disabled: true, selected: true }, ['没有可用模板']));
+  }
+
+  syncTemplateAvailability();
+}
+
+/**
+ * 模板不可用时禁用「创建」按钮并在下拉处说明原因。
+ *
+ * 为什么要在下拉处说明：只有按钮变灰而没有原因，用户会以为是软件卡了。
+ * 三种原因分开写——列表为空、全部损坏、读取失败——因为下一步该做什么完全不同。
+ */
+function syncTemplateAvailability() {
+  const select = $('#npTemplate');
+  const hint = $('#npTemplateHint');
+  const createButton = $('#btnCreateProject');
+  if (!select || !hint || !createButton) return;
+
+  const usable = state.templates.filter((item) => !templateIsBroken(item));
+
+  if (usable.length > 0) {
+    hint.textContent = '';
+    hint.hidden = true;
+    select.disabled = false;
+    createButton.removeAttribute('aria-disabled');
+    return;
+  }
+
+  select.disabled = true;
+  // 按钮真的禁用而不是只变灰：没有可用模板时创建必然在实例化那一步失败。
+  // 注意 aria-disabled 只挡鼠标（pointer-events:none），键盘 Enter 仍会触发 click，
+  // 所以提交处还留了一道 templateId 守卫。
+  createButton.setAttribute('aria-disabled', 'true');
+
+  if (!state.templatesLoaded) {
+    // 还没拉完就报「请先导入模板」是在陈述一个尚未确认的事实。
+    // 启动瞬间会走到这里（boot 先同步渲染一次），此时只说在加载。
+    hint.textContent = '正在读取模板列表';
+  } else if (state.templatesError) {
+    hint.textContent = `模板列表读取失败：${state.templatesError}。请到模板页重试。`;
+  } else if (state.templates.length > 0) {
+    hint.textContent = '现有模板文件均已缺失，请先在模板页删除损坏记录并重新导入模板';
+  } else {
+    hint.textContent = '请先在模板页导入模板';
+  }
+  hint.hidden = false;
+}
+
+/* ---------- 导入模板 ---------- */
+
+/** 预检结果；null 表示还没选包或包不合法 */
+let templateProbe = null;
+
+function resetTemplateImport() {
+  templateProbe = null;
+  $('#tiPath').value = '';
+  $('#tiName').value = '';
+  setFieldInvalid($('#tiPathField'), false);
+  setFieldInvalid($('#tiNameField'), false);
+
+  const host = $('#tiResult');
+  host.innerHTML = '';
+  host.append(
+    el('div', {
+      class: 'subform-empty',
+      text: '选择模板包后自动校验项目根目录与包的完整性'
+    })
+  );
+
+  $('#btnDoTemplateImport').setAttribute('aria-disabled', 'true');
+}
+
+function openTemplateImportModal() {
+  resetTemplateImport();
+  openOverlay('modal-tplimport');
+}
+
+/**
+ * 选包并预检。
+ *
+ * 预检走 `template.probe`：主进程解压到一次性暂存目录，内核识别项目根目录 + 校验包，
+ * 结果由 `errorMessage` 表达而不是抛错（该通道永不 reject）。
+ * 好处是结构不合法在用户填名字之前就暴露，不必等到提交才失败。
+ */
+async function pickTemplateZip() {
+  const picked = await api.chooseTemplateZip();
+  if (!picked || !picked.path) return;
+
+  $('#tiPath').value = picked.path;
+  setFieldInvalid($('#tiPathField'), false);
+  templateProbe = null;
+  $('#btnDoTemplateImport').setAttribute('aria-disabled', 'true');
+
+  try {
+    const probe = await api.probeTemplate(picked.path);
+    renderTemplateProbe(probe);
+
+    if (!probe.ok) {
+      setFieldInvalid($('#tiPathField'), true);
+      return;
+    }
+
+    templateProbe = probe;
+    // 包名去掉扩展名做默认模板名，用户可改
+    if (!$('#tiName').value.trim()) {
+      const base = picked.path.split(/[\\/]/).pop() || '';
+      $('#tiName').value = base.replace(/\.zip$/i, '');
+    }
+    $('#btnDoTemplateImport').removeAttribute('aria-disabled');
+  } catch (error) {
+    setFieldInvalid($('#tiPathField'), true);
+    renderTemplateProbe({ ok: false, errorMessage: humanError(error) });
+  }
+}
+
+/** 预检结果：固定列出行为包 / 资源包两项，缺项标红；根目录名单独一行 */
+function renderTemplateProbe(probe) {
+  const host = $('#tiResult');
+  host.innerHTML = '';
+
+  if (probe && probe.errorMessage) {
+    host.append(el('div', { class: 'subrow missing' }, [
+      el('span', { class: 'truncate', text: probe.errorMessage })
+    ]));
+  }
+
+  if (!probe || !probe.ok) {
+    if (!host.children.length) {
+      host.append(el('div', { class: 'subform-empty', text: '未通过校验' }));
+    }
+    return;
+  }
+
+  host.append(
+    el('div', { class: 'subrow' }, [
+      el('span', { class: 'truncate', text: '项目根目录' }),
+      el('span', { class: 'subrow-keep', text: probe.projectRootName })
+    ])
+  );
+
+  const labels = { behavior: '行为包', resource: '资源包' };
+  Object.keys(labels).forEach((kind) => {
+    const pack = (probe.packs || []).find((item) => item.kind === kind);
+    host.append(
+      el('div', { class: 'subrow' + (pack ? '' : ' missing') }, [
+        el('span', { class: 'truncate', text: labels[kind] }),
+        el('span', { class: 'subrow-keep', text: pack ? pack.uuid : '未识别到' })
+      ])
+    );
+  });
+}
+
+async function doTemplateImport() {
+  if (!templateProbe) return;
+
+  const path = $('#tiPath').value.trim();
+  const name = $('#tiName').value.trim();
+  if (!path) {
+    setFieldInvalid($('#tiPathField'), true);
+    return;
+  }
+  if (!name) {
+    setFieldInvalid($('#tiNameField'), true);
+    toast('请填写模板名称', 'error');
+    $('#tiName').focus();
+    return;
+  }
+  setFieldInvalid($('#tiNameField'), false);
+
+  const button = $('#btnDoTemplateImport');
+  button.setAttribute('aria-disabled', 'true');
+
+  try {
+    const result = await api.importTemplate({ path, name, description: '' });
+    closeOverlay('modal-tplimport');
+    await loadTemplates();
+    goPage('templates');
+    toast(`模板「${result.template.name}」已导入`);
+  } catch (error) {
+    toast(humanError(error), 'error');
+  } finally {
+    button.removeAttribute('aria-disabled');
+  }
+}
+
+/* ---------- 从项目生成模板 ---------- */
+
+function openTemplateFromProjectModal() {
+  const select = $('#tpProject');
+  select.innerHTML = '';
+
+  if (state.projects.length === 0) {
+    // 没有项目可选时不必打开一个空弹窗，直接给出原因
+    toast('还没有项目，无法从项目生成模板', 'error');
+    return;
+  }
+
+  state.projects.forEach((project) => {
+    select.append(el('option', { value: project.id }, [project.displayName]));
+  });
+
+  if (state.test.projectId && state.projects.some((item) => item.id === state.test.projectId)) {
+    select.value = state.test.projectId;
+  }
+
+  $('#tpName').value = '';
+  setFieldInvalid($('#tpNameField'), false);
+  syncFromProjectHint();
+  openOverlay('modal-tplfromproject');
+}
+
+/** 选中的项目决定默认模板名与提示文案 */
+function syncFromProjectHint() {
+  const project = state.projects.find((item) => item.id === $('#tpProject').value);
+  const hint = $('#tpProjectHint');
+  hint.innerHTML = '';
+
+  if (!project) return;
+
+  // 目录名与完整路径用 0.5px 细线分开，不用中点：全站禁用「·」分隔符，
+  // 且这里是「短名 + 长路径」，细线正好把两者切成可扫读的两段。
+  hint.append(
+    el('span', { class: 'truncate', text: project.folderName }),
+    el('span', { class: 'vsep' }),
+    el('span', { class: 'truncate', text: project.path })
+  );
+
+  if (!$('#tpName').value.trim()) {
+    $('#tpName').value = `${project.displayName} 模板`;
+  }
+}
+
+async function doTemplateFromProject() {
+  const projectId = $('#tpProject').value;
+  const name = $('#tpName').value.trim();
+
+  if (!projectId) {
+    toast('请选择来源项目', 'error');
+    return;
+  }
+  if (!name) {
+    setFieldInvalid($('#tpNameField'), true);
+    toast('请填写模板名称', 'error');
+    $('#tpName').focus();
+    return;
+  }
+  setFieldInvalid($('#tpNameField'), false);
+
+  const button = $('#btnDoTemplateFromProject');
+  button.setAttribute('aria-disabled', 'true');
+
+  try {
+    const result = await api.createTemplateFromProject({ projectId, name });
+    closeOverlay('modal-tplfromproject');
+    await loadTemplates();
+    goPage('templates');
+    toast(`模板「${result.template.name}」已生成`);
+  } catch (error) {
+    toast(humanError(error), 'error');
+  } finally {
+    button.removeAttribute('aria-disabled');
+  }
+}
+
+function initTemplatesPage() {
+  $('#btnTemplateImport').addEventListener('click', openTemplateImportModal);
+  $('#btnTemplateFromProject').addEventListener('click', openTemplateFromProjectModal);
+
+  $('#btnPickTemplateZip').addEventListener('click', pickTemplateZip);
+  $('#btnDoTemplateImport').addEventListener('click', doTemplateImport);
+  $('#btnDoTemplateFromProject').addEventListener('click', doTemplateFromProject);
+  $('#tpProject').addEventListener('change', () => {
+    $('#tpName').value = '';
+    syncFromProjectHint();
+  });
+
+  bindFieldRevalidate($('#tiName'), (value) => value.trim() === '');
+  bindFieldRevalidate($('#tpName'), (value) => value.trim() === '');
 }
 
 /* ============================================================
@@ -1417,7 +2329,11 @@ function renderTestRunning() {
   if (session) {
     const world = state.worlds.find((item) => item.levelId === session.levelId);
     const name = world ? world.displayName : session.levelId;
-    $('#mtRunningText').textContent = `正在运行 ${name}（PID ${session.pid}）`;
+    // 运行条上直接给出热重载按键：用户已经把弹窗关了，不该再回设置页找
+    const reloadHint = session.hotReloadReady === false
+      ? '热重载不可用'
+      : `按 ${state.config.hotReloadKeyLabel} 重载脚本`;
+    $('#mtRunningText').textContent = `正在运行 ${name}（PID ${session.pid}）${reloadHint}`;
     button.setAttribute('aria-disabled', 'true');
     button.textContent = '已有测试在运行';
   } else {
@@ -1547,9 +2463,19 @@ function initTestModal() {
         pid: result.pid,
         levelId: result.levelId,
         projectId: state.test.projectId,
-        gameId: selectedGameId
+        gameId: selectedGameId,
+        // 热重载辅助包是否就位：false 时运行条要明说「不可用」，
+        // 否则用户按半天键没反应，会以为是按键设错了
+        hotReloadReady: result.hotReloadReady !== false
       };
       renderTestRunning();
+
+      // 按键在游戏进世界后才生效；键盘提示比「启动成功」更有用
+      if (result.hotReloadReady === false) {
+        toast('热重载辅助包未能部署，游戏内按键不可用（详见日志）', 'error');
+      } else {
+        toast(`游戏内按 ${hotReloadLabel(result.hotReloadKey)} 重载脚本`);
+      }
 
       // 打开日志窗口。跟随本次测试会话：游戏退出后窗口自动关闭。
       window.setTimeout(() => {
@@ -2972,6 +3898,10 @@ function applyAuthState(payload) {
     if (before !== 'signed' || state.download.catalogState === 'idle') {
       loadDownloadCatalog();
     }
+    // 开发者数据同样只在进入 signed 时拉一次，切页或重渲染不会重复请求
+    if (before !== 'signed' && state.devstats.state !== 'ok') {
+      loadDevStats();
+    }
   } else {
     state.download.packages = [];
     state.download.stableVersion = null;
@@ -2979,6 +3909,18 @@ function applyAuthState(payload) {
     state.download.catalogState = 'idle';
     state.download.catalogError = '';
     renderDownloadVersions();
+
+    // 离开 signed：数据不再有效，清空以免把上一个账号的数字留在界面上
+    if (state.devstats.state !== 'idle' || state.devstats.overview) {
+      state.devstats = {
+        state: 'idle',
+        message: '',
+        fetchedAt: 0,
+        overview: null,
+        loading: false
+      };
+      renderDevStats();
+    }
   }
 
   // 登录弹窗：按状态收敛表单
@@ -3186,9 +4128,12 @@ function initConfigModal() {
 /**
  * 打开新建项目弹窗。
  * 「存放位置」每次都用设置里的默认项目目录重置，弹窗内的点选只作用于本次。
+ * 模板下拉同时按最新 state.templates 重建：模板可能在弹窗上次关闭后被导入或删除，
+ * 复用旧选项会让用户提交一个已不存在的模板 id。
  */
 function openNewProjectModal() {
   $('#npLocation').value = state.config.projectRoot || '';
+  renderTemplateOptions();
   openOverlay('modal-newproject');
 }
 
@@ -3223,6 +4168,14 @@ function initNewProjectModal() {
     const folderName = nameInput.value.trim();
     const namespace = nsInput.value.trim();
 
+    // 模板不可用是前置条件，先于字段校验判：此时无论表单填得多好都建不出来
+    const templateId = $('#npTemplate').value;
+    if (!templateId) {
+      syncTemplateAvailability();
+      toast('请先在模板页导入模板', 'error');
+      return;
+    }
+
     setFieldInvalid($('#npNameField'), folderName === '' || ILLEGAL_FOLDER.test(folderName));
     setFieldInvalid($('#npNsField'), namespace === '' || !NS_RULE.test(namespace));
 
@@ -3244,13 +4197,15 @@ function initNewProjectModal() {
     button.setAttribute('aria-disabled', 'true');
 
     try {
+      // 只传 templateId，不传 builtinRoot：内置模板根目录由主进程按安装位置注入，
+      // 渲染进程既拿不到也不该持有绝对路径（契约 4.5 + 5.x）。
       const created = await api.createProject({
         displayName,
         folderName,
         namespace,
         root: locationInput.value,
         type: $('#npType').value,
-        template: $('#npTemplate').value
+        templateId
       });
 
       state.projects.unshift({
@@ -3277,9 +4232,11 @@ function initNewProjectModal() {
       nameInput.value = '';
       nameInput.dataset.touched = '';
     } catch (error) {
-      toast(describeError(error), 'error');
+      toast(humanError(error), 'error');
     } finally {
-      button.removeAttribute('aria-disabled');
+      // 不用无条件删 aria-disabled：模板全损坏时按钮必须保持禁用，
+      // 这里交回给唯一的状态推导函数，避免两处各自维护同一属性。
+      syncTemplateAvailability();
     }
   });
 }
@@ -3435,15 +4392,20 @@ function initSettings() {
 
 /* ---------- 热重载键位捕获 ---------- */
 
-const CAPTURE_KEYS = [
-  { code: 119, label: 'F8' },
-  { code: 120, label: 'F9' },
-  { code: 118, label: 'F7' },
-  { code: 117, label: 'F6' },
-  { code: 121, label: 'F10' },
-  { code: 122, label: 'F11' }
-];
-
+/**
+ * 捕获任意**单个**按键并落盘（PRD 6.4）。
+ *
+ * 只接受单键而不是组合键：游戏侧 `OnKeyPressInGame` 只给一个键码，
+ * 组合键需要软件自己维护修饰键时序、窗口失焦与重复按下，不可靠。
+ *
+ * 拒收的按键分三类，各有理由：
+ * - 修饰键本身（Shift / Ctrl / Alt）：它是组合键成分，单独绑定没有意义；
+ * - 按住修饰键时按下的键：那是组合键，游戏侧收不到组合语义；
+ * - 输入法组字中的按键：`keyCode` 会变成 229，不代表用户想绑的物理键。
+ *
+ * 录制语义对齐已被验证过的一套约束（参考 MCDevHelper）：
+ * 只认按下、忽略长按重复（`event.repeat`）、Esc 取消。
+ */
 function initKeyCapture() {
   const button = $('#setReloadKey');
   let capturing = false;
@@ -3456,24 +4418,43 @@ function initKeyCapture() {
   };
 
   const onKey = (event) => {
+    // 捕获态吞掉全部按键：否则 Space 会滚动页面、Tab 会跳焦点、
+    // 单字母会触发全局快捷键，录制过程会被这些副作用打断。
     event.preventDefault();
     event.stopPropagation();
 
     if (event.key === 'Escape') {
       stop();
+      toast('已取消按键录入');
       return;
     }
 
-    const matched = CAPTURE_KEYS.find((item) => item.label === event.key);
-    if (!matched) return;
+    const code = virtualKeyOf(event);
+    if (code === null) {
+      // 明确告诉用户为什么没录上，而不是静默无反应。
+      // 判断顺序很重要：组合键里 event.key 是「被按的那个键」（如 Ctrl+R 的 'r'），
+      // 先判修饰键本身会把组合键误报成「该键不可用」。
+      if (isModifierKey(event) || hasModifier(event)) {
+        button.textContent = '按单键，不支持组合键';
+      } else if (!event.repeat) {
+        // 长按重复无需提示，否则提示会一直闪
+        button.textContent = '该键不可用作热重载键';
+      }
+      return;
+    }
 
-    state.config.hotReloadKey = matched.code;
-    state.config.hotReloadKeyLabel = matched.label;
-    $('#mtLead').textContent = `热重载按键 ${matched.label}`;
-    // 落盘失败不打断捕获流程
-    api.setConfig({ hotReloadKey: matched.code }).catch(() => null);
+    const label = keyLabel(code);
+    state.config.hotReloadKey = code;
+    state.config.hotReloadKeyLabel = label;
+    syncReloadKeyDisplays();
+
+    // 落盘失败不打断捕获流程，但要让用户知道没保存成功
+    api
+      .setConfig({ hotReloadKey: code })
+      .then(() => toast(`热重载按键已改为 ${label}`))
+      .catch(() => toast('热重载按键未能保存，请重试', 'error'));
+
     stop();
-    toast(`热重载按键已改为 ${matched.label}`);
   };
 
   button.addEventListener('click', () => {
@@ -3483,9 +4464,32 @@ function initKeyCapture() {
     }
     capturing = true;
     button.classList.add('capturing');
-    button.textContent = '按下 F 键';
+    button.textContent = '按下任意单键';
     window.addEventListener('keydown', onKey, true);
   });
+}
+
+/** 是否是「修饰键本身」——这类键不能作为单键绑定 */
+function isModifierKey(event) {
+  return ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph'].includes(
+    event.key
+  );
+}
+
+/** 是否按住了修饰键（即组合键） */
+function hasModifier(event) {
+  return Boolean(event.ctrlKey || event.altKey || event.metaKey || event.shiftKey);
+}
+
+/** 把当前键位同步到所有展示点（设置页按钮 + 开测弹窗引导文案） */
+function syncReloadKeyDisplays() {
+  const label = state.config.hotReloadKeyLabel;
+  const button = $('#setReloadKey');
+  if (button && !button.classList.contains('capturing')) {
+    button.textContent = label;
+  }
+  const lead = $('#mtLead');
+  if (lead) lead.textContent = `热重载按键 ${label}`;
 }
 
 /* ============================================================
@@ -3571,6 +4575,7 @@ function boot() {
   initSidebarResize();
   initNav();
   initDevPage();
+  initTemplatesPage();
   initProjectMenu();
   initGamePage();
   initTestModal();
@@ -3578,6 +4583,7 @@ function boot() {
   initImportModal();
   initDownloadModal();
   initDownloadOrb();
+  initDevStats();
   initLoginModal();
   initConfigModal();
   initNewProjectModal();
@@ -3600,6 +4606,8 @@ function boot() {
   renderHome();
   renderProjects();
   renderGames();
+  renderTemplates();
+  renderTemplateOptions();
   renderDownloadVersions();
   $('#mdRoot').value = state.config.gameInstallRoot || '';
   $('#setGameRoot').value = state.config.gameInstallRoot || '';
@@ -3713,6 +4721,10 @@ async function loadFromCore() {
     // 安装根目录可能在配置里，下载按钮的可用性要跟着重算
     renderDownloadAction();
 
+    // 模板与项目同步刷新时机（契约 6.4）：两者都在启动时拉一次，
+    // 之后任何增删再各自重拉。模板失败不阻塞项目/游戏显示，故单独走一条链路。
+    loadTemplates();
+
     // 若开测弹窗已打开，用最新数据重新填充，避免停在旧数据上
     const testOverlay = $('#modal-test');
     if (testOverlay && !testOverlay.hidden && state.test.projectId) {
@@ -3763,17 +4775,8 @@ function inferInstallRootFromGames(games) {
   return best;
 }
 
-const HOTKEY_LABELS = {
-  117: 'F6',
-  118: 'F7',
-  119: 'F8',
-  120: 'F9',
-  121: 'F10',
-  122: 'F11'
-};
-
 function hotReloadLabel(code) {
-  return HOTKEY_LABELS[code] || `键码 ${code}`;
+  return keyLabel(code);
 }
 
 /* ============================================================
@@ -3836,11 +4839,202 @@ function stubSignedState() {
   renderDownloadVersions();
 }
 
+/* ============================================================
+   开发者数据的确定性界面态（截图与探针用）
+   结构与 devstats:overview 的返回值一致；真实运行时不会走到这里。
+   ============================================================ */
+
+const DEVSTATS_STUB_OK = {
+  state: 'ok',
+  message: '',
+  fetchedAt: 0,
+  overview: {
+    dayDiamondDiff: 1840,
+    dayDownloadDiff: 326,
+    monthDiamondDiff: 9650,
+    monthDownloadDiff: 1742,
+    // 收益涨（1840 > 1632）、下载跌（326 < 351）：一张截图同时覆盖红涨与绿跌两种徽标
+    yesterdayDiamond: 1632,
+    yesterdayDownload: 351,
+    thisMonthDiamond: 48260,
+    thisMonthDownload: 9184,
+    lastMonthDiamond: 41375,
+    lastMonthDownload: 8302,
+    days14AverageDiamond: 1486,
+    days14AverageDownload: 271,
+    days14TotalDiamond: 20804,
+    days14TotalDownload: 3794
+  }
+};
+
+const DEVSTATS_STUB_ERROR = {
+  state: 'error',
+  message: '开发者数据接口返回 HTTP 502',
+  fetchedAt: 0,
+  overview: null
+};
+
+/**
+ * 基准为 0 的真实形态（取自实机截图）：
+ * 昨日收益与下载都是 0，当日增量为负。此时既没有可比百分比，
+ * 也不该把主数值再抄一遍当差额——回归用，防止「↘ -479」这种重复负号回来。
+ */
+const DEVSTATS_STUB_ZERO_BASE = {
+  state: 'ok',
+  message: '',
+  fetchedAt: 0,
+  overview: {
+    dayDiamondDiff: -479,
+    dayDownloadDiff: -8,
+    monthDiamondDiff: -2100,
+    monthDownloadDiff: -165,
+    yesterdayDiamond: 0,
+    yesterdayDownload: 0,
+    thisMonthDiamond: 12100,
+    thisMonthDownload: 249,
+    lastMonthDiamond: 14200,
+    lastMonthDownload: 414,
+    days14AverageDiamond: 479,
+    days14AverageDownload: 8,
+    days14TotalDiamond: 6700,
+    days14TotalDownload: 111
+  }
+};
+
+const DEVSTATS_STUB_EXPIRED = {
+  state: 'expired',
+  message: '',
+  fetchedAt: 0,
+  overview: null
+};
+
+/** 把桩数据落到 state 并刷新区块；时间取「刚刚」，避免截图出现随机文案 */
+function applyDevStatsStub(stub) {
+  state.devstats = {
+    state: stub.state,
+    message: stub.message,
+    fetchedAt: stub.state === 'ok' ? Date.now() : 0,
+    overview: stub.overview,
+    loading: false
+  };
+  renderDevStats();
+}
+
+/* ============================================================
+   模板的确定性界面态（截图与探针用）
+   结构与 template:list 返回的模板条目一致；真实运行时不会走到这里。
+   ============================================================ */
+
+const TEMPLATE_STUB_LIST = [
+  {
+    id: 'builtin:blank',
+    name: '空白模组',
+    description: '',
+    source: 'builtin',
+    path: 'D:\\Development\\MCDevStudio\\templates\\blank',
+    projectRootName: 'MCDEVS_PROJECTNAME',
+    createdAt: '',
+    packs: [
+      { kind: 'behavior', uuid: '5a2c9c82-4149-4ff4-b72d-27e021360a9b' },
+      { kind: 'resource', uuid: '8f1a2c74-3c0b-4d61-9a12-6b0d5e21c334' }
+    ]
+  },
+  {
+    id: 'builtin:item',
+    name: '物品扩展',
+    description: '',
+    source: 'builtin',
+    path: 'D:\\Development\\MCDevStudio\\templates\\item',
+    projectRootName: 'MCDEVS_PROJECTNAME',
+    createdAt: '',
+    packs: [
+      { kind: 'behavior', uuid: 'c4e81b23-96f2-4a70-b5d8-13e7a9f0c845' },
+      { kind: 'resource', uuid: '7d0f2a85-1b3c-49e6-a742-58c1d9b40f27' }
+    ]
+  },
+  {
+    id: '3f7a1b90-2c48-4d51-9e6a-1b8f4d2c7a03',
+    name: '我的模组骨架',
+    description: '',
+    source: 'import',
+    path: 'C:\\Users\\Administrator\\AppData\\Local\\MCDevStudio\\templates\\3f7a1b90',
+    projectRootName: 'MCDEVS_PROJECTNAME',
+    createdAt: '2026-11-28T09:12:00Z',
+    packs: [
+      { kind: 'behavior', uuid: '9a3c5e17-2d48-4f61-8b03-6e2f7a1d5c98' },
+      { kind: 'resource', uuid: '1e6b8d34-7c25-4a09-9f81-2b4d6e8a0c73' }
+    ]
+  },
+  {
+    id: 'b16d2f47-8a03-4c95-b7e1-52c9d0a4f816',
+    name: '螃蟹 模板',
+    description: '',
+    source: 'project',
+    path: 'C:\\Users\\Administrator\\AppData\\Local\\MCDevStudio\\templates\\b16d2f47',
+    projectRootName: 'MCDEVS_PROJECTNAME',
+    createdAt: '2026-11-29T02:40:00Z',
+    packs: [
+      { kind: 'behavior', uuid: '2b7f9a41-58ce-4b09-8d31-7f4a6c2e9d10' },
+      { kind: 'resource', uuid: '8f1a2c74-3c0b-4d61-9a12-6b0d5e21c334' }
+    ]
+  },
+  {
+    // 损坏形态：模板目录被外部删掉，内核仍返回条目但 packs 为空（契约 4.1）
+    id: 'd9c4e018-5b72-4a36-8f10-6e2b7d3a9c54',
+    name: '被外部删掉的模板',
+    description: '',
+    source: 'import',
+    path: 'C:\\Users\\Administrator\\AppData\\Local\\MCDevStudio\\templates\\d9c4e018',
+    projectRootName: 'MCDEVS_PROJECTNAME',
+    createdAt: '2026-11-20T11:05:00Z',
+    packs: []
+  }
+];
+
+function stubTemplatesState() {
+  state.templates = TEMPLATE_STUB_LIST.map((item) => ({ ...item, packs: [...item.packs] }));
+  state.templatesError = '';
+  state.templatesLoaded = true;
+  renderTemplates();
+  renderTemplateOptions();
+}
+
 /* 供截图/自动化调用 */
 window.MC_TEST = function apply(target) {  switch (target) {
     case 'home':
       goPage('home');
       return 'home';
+    case 'home-devstats':
+      // 开发者数据「有数据」态：用与 IPC 返回结构完全一致的示例值，
+      // 不依赖网络与登录，只用于核对排版。
+      stubSignedState();
+      applyDevStatsStub(DEVSTATS_STUB_OK);
+      goPage('home');
+      return 'home-devstats';
+    case 'home-devstats-dark':
+      // 暗色下的开发者数据：仅用于核对趋势色在暗底的对比度与图标底是否发灰
+      stubSignedState();
+      applyDevStatsStub(DEVSTATS_STUB_OK);
+      applyTheme('dark');
+      goPage('home');
+      return 'home-devstats-dark';
+    case 'home-devstats-zero-base':
+      // 昨日为 0、当日增量为负的真实形态：不应出现涨跌徽标，
+      // 更不应把主数值再抄一遍当差额（回归用例）
+      stubSignedState();
+      applyDevStatsStub(DEVSTATS_STUB_ZERO_BASE);
+      goPage('home');
+      return 'home-devstats-zero-base';
+    case 'home-devstats-error':
+      stubSignedState();
+      applyDevStatsStub(DEVSTATS_STUB_ERROR);
+      goPage('home');
+      return 'home-devstats-error';
+    case 'home-devstats-expired':
+      // 未登录态：区块给出去登录入口，而不是空白或假数据
+      applyDevStatsStub(DEVSTATS_STUB_EXPIRED);
+      goPage('home');
+      return 'home-devstats-expired';
     case 'confirm-danger':
       // 危险操作确认框（实心红按钮），用于核对与 primary 的视觉层级
       askConfirm({
@@ -3862,6 +5056,37 @@ window.MC_TEST = function apply(target) {  switch (target) {
     case 'dev':
       goPage('dev');
       return 'dev';
+    case 'templates':
+      goPage('templates');
+      return 'templates';
+    case 'templates-stub': {
+      // 三种来源 + 一种损坏形态：用于核对徽标、包数量文案与删除入口的有无。
+      // 损坏条目的 packs 为空数组，是契约 4.1 的合法返回形态，不是异常数据。
+      stubTemplatesState();
+      goPage('templates');
+      return 'templates-stub';
+    }
+    case 'templates-empty':
+      state.templates = [];
+      state.templatesError = '';
+      state.templatesLoaded = true;
+      renderTemplates();
+      renderTemplateOptions();
+      goPage('templates');
+      return 'templates-empty';
+    case 'templates-error':
+      state.templates = [];
+      state.templatesError = '业务内核未启动';
+      state.templatesLoaded = true;
+      renderTemplates();
+      renderTemplateOptions();
+      goPage('templates');
+      return 'templates-error';
+    case 'templates-dark':
+      stubTemplatesState();
+      applyTheme('dark');
+      goPage('templates');
+      return 'templates-dark';
     case 'dev-hover': {
       goPage('dev');
       const card = document.querySelector('.pcard');
@@ -3878,6 +5103,23 @@ window.MC_TEST = function apply(target) {  switch (target) {
       goPage('dev');
       openNewProjectModal();
       return 'modal-newproject';
+    case 'modal-newproject-templates':
+      // 模板下拉的「有可用模板」态：用于核对首项内置、来源后缀与损坏项被排除。
+      // 来源后缀与卡片徽标是两套文案，必须分别核对。
+      stubTemplatesState();
+      goPage('dev');
+      openNewProjectModal();
+      return 'modal-newproject-templates';
+    case 'modal-tplimport':
+      stubTemplatesState();
+      goPage('templates');
+      openTemplateImportModal();
+      return 'modal-tplimport';
+    case 'modal-tplfromproject':
+      stubTemplatesState();
+      goPage('templates');
+      openTemplateFromProjectModal();
+      return 'modal-tplfromproject';
     case 'modal-importproject':
       goPage('dev');
       resetImportProject();

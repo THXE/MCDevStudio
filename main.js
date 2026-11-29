@@ -5,10 +5,15 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { CoreClient } = require('./src/main/core-client');
 const { registerAuthAndDownloadIpc } = require('./src/main/ipc-auth');
+const { registerTemplateIpc, resolveBuiltinRoot } = require('./src/main/template-ipc');
 
 const ROOT = __dirname;
 const RENDERER = path.join(ROOT, 'src', 'renderer');
 const SHOT_DIR = path.join(ROOT, 'build', 'shots');
+
+// 应用图标。多尺度 ICO 由 tools/build-icons.py 生成，
+// 任务栏、Alt+Tab 与窗口标题栏各自取合适尺度，不由系统从单张位图缩放。
+const APP_ICON = path.join(ROOT, 'assets', 'icon.ico');
 
 const core = new CoreClient();
 
@@ -39,6 +44,9 @@ let logWindow = null;
 
 /** 登录/下载接线层的清理句柄（退出时取消进行中的验证与下载） */
 let authDisposer = null;
+
+/** 模板接线层的清理句柄（退出时摘除通道注册） */
+let templateDisposer = null;
 
 /**
  * 跨窗口外观状态。
@@ -158,6 +166,7 @@ function createMainWindow() {
     frame: false,
     backgroundColor: '#f0eeea',
     title: 'MCDevStudio',
+    icon: APP_ICON,
     webPreferences: {
       preload: path.join(ROOT, 'preload.js'),
       contextIsolation: true,
@@ -208,6 +217,7 @@ function createLogWindow({ followSession = false } = {}) {
     frame: false,
     backgroundColor: '#f0eeea',
     title: '测试日志',
+    icon: APP_ICON,
     webPreferences: {
       preload: path.join(ROOT, 'preload.js'),
       contextIsolation: true,
@@ -414,8 +424,26 @@ function registerIpc() {
   });
 
   // ── 业务内核调用 ──
+  //
+  // builtinRoot 只能由主进程注入（docs/模板系统.md 5.0.1）：内置模板目录是
+  // 软件安装位置，渲染进程拿不到、也不该拿绝对路径，内核自己也不知道装在哪。
+  // 前端只传 templateId，路径在这里补。project.create 走的就是这条透传通道，
+  // 不在这里补，用内置模板新建项目就会被内核判为「内置模板路径缺失」——
+  // 而模板页却能正常列出内置模板，形成割裂。
+  //
+  // template.list 也一并处理：模板页走的是 template:list 通道（那边自行注入），
+  // 这条是给将来直连 core:invoke 留的保险，两条路径共用同一个 resolveBuiltinRoot。
   ipcMain.handle('core:invoke', async (_event, method, params) => {
-    return core.invoke(method, params || {});
+    const payload = params || {};
+    if (method === 'project.create' || method === 'template.list') {
+      const builtinRoot = resolveBuiltinRoot(ROOT);
+      // 前端显式传了就不覆盖：留出让上层（如自测脚本）指定自定义模板目录的余地。
+      // 不存在 templates/ 时不注入，由内核按「内置模板不存在」处理。
+      if (builtinRoot && payload.builtinRoot === undefined) {
+        payload.builtinRoot = builtinRoot;
+      }
+    }
+    return core.invoke(method, payload);
   });
 
   ipcMain.handle('core:status', () => ({
@@ -450,6 +478,14 @@ function registerIpc() {
   authDisposer = registerAuthAndDownloadIpc({
     getMainWindow: () => mainWindow,
     getCoreClient: () => core
+  });
+
+  // 模板：解压与文件对话框在主进程，校验与转正走内核（见 docs/模板系统.md 第五节）。
+  // appRoot 决定内置模板目录 templates/ 的位置，打包态与开发态都要能定位。
+  templateDisposer = registerTemplateIpc({
+    getMainWindow: () => mainWindow,
+    getCoreClient: () => core,
+    appRoot: ROOT
   });
 }
 
@@ -623,6 +659,17 @@ async function runEval(win, target) {  try {
       await win.webContents.executeJavaScript(
         `window.MCDEV_PROBE_PWD = ${JSON.stringify(process.env.MCDEV_PROBE_PWD)};
          window.MCDEV_PROBE_EMAIL = ${JSON.stringify(process.env.MCDEV_PROBE_EMAIL || '')};
+         true;`,
+        true
+      );
+    }
+
+    // 需要落盘但必须隔离的探针（例如「真建一个项目」）用这个目录，由调用方
+    // 给一个临时路径。探针**不得**回落到用户设置里的默认项目目录，否则
+    // 一次验收就会在用户真实工作区里留下项目目录。
+    if (process.env.MCDEV_PROBE_PROJECT_ROOT) {
+      await win.webContents.executeJavaScript(
+        `window.MCDEV_PROBE_PROJECT_ROOT = ${JSON.stringify(process.env.MCDEV_PROBE_PROJECT_ROOT)};
          true;`,
         true
       );
@@ -1007,6 +1054,12 @@ app.on('before-quit', (event) => {
     if (authDisposer) authDisposer.dispose();
   } catch (error) {
     console.error('[quit] 清理登录/下载失败:', error.message);
+  }
+
+  try {
+    if (templateDisposer) templateDisposer.dispose();
+  } catch (error) {
+    console.error('[quit] 清理模板通道失败:', error.message);
   }
 
   core

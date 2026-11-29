@@ -45,14 +45,9 @@
   height: 21px;
   flex: 0 0 21px;
   border-radius: var(--r-1);
-  display: grid;
-  place-items: center;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  letter-spacing: -0.05em;
-  text-indent: -0.05em;
+  /* 品牌图按 3 倍出图（63px），这里缩到 21px 显示：
+     100%~200% 缩放下都有足够像素，不拉伸发虚 */
+  object-fit: cover;
 }
 
 .brand-text {

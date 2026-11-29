@@ -24,7 +24,9 @@ const modules = [
   'src/main/session-store.js',
   'src/main/mcs.js',
   'src/main/downloader.js',
-  'src/main/installer.js'
+  'src/main/installer.js',
+  'src/main/devstats.js',
+  'src/main/template-ipc.js'
 ];
 
 let failures = 0;
@@ -66,7 +68,8 @@ const wiring = [
   ['auth:cancelChallenge', /'auth:cancelChallenge'/],
   ['download:list', /'download:list'/],
   ['download:start', /'download:start'/],
-  ['download:cancel', /'download:cancel'/]
+  ['download:cancel', /'download:cancel'/],
+  ['devstats:overview', /'devstats:overview'/]
 ];
 for (const [label, pattern] of wiring) {
   if (pattern.test(ipcSource)) {
@@ -77,9 +80,38 @@ for (const [label, pattern] of wiring) {
   }
 }
 
+// 模板接线层：六个通道必须齐全（契约见 docs/模板系统.md 第五节）
+const templateSource = fs.readFileSync(path.join(root, 'src/main/template-ipc.js'), 'utf8');
+const templateWiring = [
+  ['registerTemplateIpc', /function registerTemplateIpc/],
+  ['template:list', /'template:list'/],
+  ['template:chooseZip', /'template:chooseZip'/],
+  ['template:probe', /'template:probe'/],
+  ['template:import', /'template:import'/],
+  ['template:fromProject', /'template:fromProject'/],
+  ['template:remove', /'template:remove'/]
+];
+for (const [label, pattern] of templateWiring) {
+  if (pattern.test(templateSource)) {
+    console.log(`✓ template-ipc 暴露 ${label}`);
+  } else {
+    console.error(`✗ template-ipc 缺少 ${label}`);
+    failures += 1;
+  }
+}
+
+// 模板接线层同样不能顶层 require electron，否则纯 Node 下不可 require
+const templateTopLevel = templateSource.split('function registerTemplateIpc')[0];
+if (/^[^/]*?\brequire\(\s*['"]electron['"]\s*\)/m.test(templateTopLevel)) {
+  console.error('✗ template-ipc.js 顶层 require 了 electron');
+  failures += 1;
+} else {
+  console.log('✓ template-ipc.js 顶层不依赖 electron');
+}
+
 // preload 必须把通道挂在同一个命名空间下
 const preloadSource = fs.readFileSync(path.join(root, 'preload.js'), 'utf8');
-for (const channel of ['auth:', 'download:']) {
+for (const channel of ['auth:', 'download:', 'devstats:', 'template:']) {
   if (preloadSource.includes(`'${channel}`)) {
     console.log(`✓ preload 覆盖 ${channel} 前缀`);
   } else {

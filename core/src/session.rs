@@ -153,6 +153,9 @@ pub fn reap() {
         if exited {
             // 游戏退出后清掉配置文件，不留痕迹
             let _ = std::fs::remove_file(&session.config_path);
+            // 热重载辅助包随会话回收：下次启动会按新配置重新生成，
+            // 留着只会成为 `behavior_packs\` 下的陈旧残留。
+            crate::hotreload::remove_aux_pack();
             *guard = None;
         }
     }
@@ -199,6 +202,9 @@ pub fn stop() -> AppResult<()> {
         let _ = session.child.wait();
     }
 
+    // 会话结束后辅助包就没用了；下次启动会重新生成
+    crate::hotreload::remove_aux_pack();
+
     Ok(())
 }
 
@@ -211,6 +217,10 @@ pub struct StartOutcome {
     pub injected_packs: Vec<String>,
     /// 注入失败原因，非空时前端应提示用户
     pub pack_failures: Vec<String>,
+    /// 热重载辅助包是否部署成功（false 表示游戏内按键不可用）
+    pub hot_reload_ready: bool,
+    /// 本次生效的热重载键码（前端据此提示用户按哪个键）
+    pub hot_reload_key: u16,
 }
 
 pub fn start(
@@ -381,6 +391,7 @@ pub fn start(
     }
 
     let level_id = req.level_id.clone();
+    let hot_reload_key = req.reload_key;
     let outcome = StartOutcome {
         pid,
         level_id: level_id.clone(),
@@ -389,6 +400,8 @@ pub fn start(
         log_port: actual_log_port,
         injected_packs: prepared.injected_packs,
         pack_failures: prepared.pack_failures,
+        hot_reload_ready: prepared.hot_reload_ready,
+        hot_reload_key,
     };
 
     {
@@ -441,6 +454,14 @@ pub fn status() -> serde_json::Value {
             "configPath": session.config_path.to_string_lossy(),
             "worldDir": session.world_dir.to_string_lossy(),
             "startedAt": session.started_at,
+            // 热重载能力随会话存亡：界面重新对齐运行态时也要拿到它，
+            // 否则重启软件后运行条上的按键提示会消失
+            "hotReloadReady": crate::hotreload::aux_pack_path()
+                .map(|p| p.is_dir())
+                .unwrap_or(false),
+            "hotReloadKey": crate::config::load_config()
+                .map(|c| c.hot_reload_key)
+                .unwrap_or(119),
         }),
         None => serde_json::json!({ "running": false }),
     }

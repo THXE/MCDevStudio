@@ -37,6 +37,9 @@
   <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3.4 5h9.2M6.5 5V3.5h3V5M5 5l.55 8h4.9L11 5"/></symbol>
   <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.7v7.1"/><path d="M5.1 7 8 9.9 10.9 7"/><path d="M3 10.4v2.15a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5V10.4"/></symbol>
   <symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 13.3V6.2"/><path d="M5.1 9 8 6.1 10.9 9"/><path d="M3 5.6V3.45a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 .5.5V5.6"/></symbol>
+  <symbol id="i-diamond" viewBox="0 0 16 16"><path d="M8 2.4 13.1 6.3 8 13.6 2.9 6.3 8 2.4Z"/><path d="M2.9 6.3h10.2M6.1 6.3 8 13.6l1.9-7.3M6.1 6.3 8 2.4l1.9 3.9"/></symbol>
+  <symbol id="i-trend-up" viewBox="0 0 16 16"><path d="M2.8 11.4 6.7 7.5 9.2 10 13.2 6"/><path d="M10.2 6h3v3"/></symbol>
+  <symbol id="i-trend-down" viewBox="0 0 16 16"><path d="M2.8 4.6 6.7 8.5 9.2 6 13.2 10"/><path d="M10.2 10h3V7"/></symbol>
   <symbol id="i-pin" viewBox="0 0 16 16"><path d="M8 1.9 9.55 5.6l3.95.3-3 2.6.9 3.85L8 10.35 4.6 12.35l.9-3.85-3-2.6 3.95-.3L8 1.9Z"/></symbol>
   <symbol id="i-play" viewBox="0 0 16 16"><path d="M5.6 3.6 12 8l-6.4 4.4V3.6Z"/></symbol>
   <symbol id="i-terminal" viewBox="0 0 16 16"><rect x="2.2" y="3.1" width="11.6" height="9.8" rx="1.4"/><path d="M4.9 6.4 6.6 8l-1.7 1.6M8.1 9.9h3"/></symbol>
@@ -66,7 +69,7 @@
   <!-- ===== 标题栏 ===== -->
   <header class="titlebar">
     <div class="titlebar-brand">
-      <div class="brand-mark">MC</div>
+      <img class="brand-mark" src="./assets/brand.png" alt="" draggable="false" />
       <span class="brand-text">MCDevStudio</span>
     </div>
 
@@ -135,6 +138,10 @@
           <svg><use href="#i-box" /></svg><span>开发</span>
           <span class="nav-count" id="navDevCount">0</span>
         </button>
+        <button class="nav-item" data-page="templates">
+          <svg><use href="#i-layers" /></svg><span>模板</span>
+          <span class="nav-count" id="navTemplateCount">0</span>
+        </button>
         <button class="nav-item" data-page="game">
           <svg><use href="#i-game" /></svg><span>游戏</span>
           <span class="nav-count" id="navGameCount">0</span>
@@ -193,6 +200,40 @@
               <div class="stat-label">默认版本</div>
             </div>
           </div>
+
+          <!-- 开发者数据：来自开发者平台「数据概览」。单位是钻石与下载次数，与人民币无关。
+               指标卡与提示行都由 app.js 的 renderDevStats() 填充，这里只留骨架。 -->
+          <section class="block devstats" id="homeDevStats">
+            <div class="block-head">
+              <span class="block-title">
+                开发者数据
+                <button
+                  type="button"
+                  class="hint"
+                  id="devStatsHint"
+                  data-tip="数据来自开发者平台数据概览，单位为钻石与下载次数"
+                  aria-label="数据来源说明"
+                >
+                  <svg><use href="#i-info" /></svg>
+                </button>
+              </span>
+              <span class="ds-actions">
+                <span class="ds-updated" id="devStatsUpdated">--</span>
+                <button
+                  class="icon-btn sm"
+                  id="devStatsRefresh"
+                  data-tip="重新拉取开发者平台数据概览"
+                  aria-label="刷新开发者数据"
+                >
+                  <svg><use href="#i-refresh" /></svg>
+                </button>
+              </span>
+            </div>
+
+            <div class="ds-grid" id="devStatsGrid"></div>
+            <div class="ds-status" id="devStatsStatus" hidden></div>
+            <p class="ds-note" id="devStatsNote"></p>
+          </section>
 
           <div id="homeNotice"></div>
 
@@ -256,6 +297,29 @@
         <div class="page-body scroll">
           <div class="grid-cards" id="projectGrid"></div>
           <div id="devEmpty"></div>
+        </div>
+      </section>
+
+      <!-- ================= 模板 ================= -->
+      <section class="page" id="page-templates" hidden>
+        <div class="page-head">
+          <div class="page-head-main">
+            <h1 class="page-title">模板</h1>
+            <div class="page-sub" id="templatesSub">0 个模板</div>
+          </div>
+          <div class="page-actions">
+            <button class="btn" id="btnTemplateFromProject">
+              <svg><use href="#i-copy" /></svg>从项目生成
+            </button>
+            <button class="btn primary" id="btnTemplateImport">
+              <svg><use href="#i-upload" /></svg>导入模板
+            </button>
+          </div>
+        </div>
+
+        <div class="page-body scroll">
+          <div class="grid-cards" id="templateGrid"></div>
+          <div id="templatesEmpty"></div>
         </div>
       </section>
 
@@ -404,7 +468,7 @@
                 <div class="setting-row">
                   <div class="setting-main">
                     <div class="setting-label">热重载按键</div>
-                    <div class="setting-desc">在游戏内按下即重载 MODSDK 脚本</div>
+                    <div class="setting-desc">游戏内按下即重载脚本，支持任意单键（不支持组合键）</div>
                   </div>
                   <div class="setting-control">
                     <button class="keycap-input" id="setReloadKey">F8</button>
@@ -594,13 +658,15 @@
         </div>
       </div>
 
-      <div class="field">
-        <label class="field-label" for="npTemplate">模板</label>
-        <select class="select" id="npTemplate">
-          <option value="blank">空白模组</option>
-          <option value="item">物品扩展</option>
-          <option value="block">方块包</option>
-        </select>
+      <div class="field" id="npTemplateField">
+        <label class="field-label" for="npTemplate">
+          模板
+          <button type="button" class="hint" data-tip="项目文件由所选模板复制并替换占位符生成" aria-label="项目文件由所选模板复制并替换占位符生成"><svg><use href="#i-info" /></svg></button>
+        </label>
+        <!-- 选项由 app.js 的 renderTemplateOptions() 按 state.templates 动态填充，
+             标签上不留写死项：模板是从磁盘扫描出来的，写死会在模板缺失时给出假选项。 -->
+        <select class="select" id="npTemplate"></select>
+        <div class="field-hint" id="npTemplateHint"></div>
       </div>
 
       <div class="field">
@@ -615,6 +681,93 @@
     <div class="modal-foot">
       <button class="btn ghost" data-close>取消</button>
       <button class="btn primary" id="btnCreateProject">创建</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 导入模板 ================= -->
+<div class="overlay" id="modal-tplimport" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tiTitle">
+    <div class="modal-head">
+      <h2 id="tiTitle">导入模板</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+
+    <div class="modal-body">
+      <div class="field" id="tiPathField">
+        <label class="field-label" for="tiPath">
+          模板包
+          <button type="button" class="hint" data-tip="zip 包根目录下必须只有一个项目根目录，且含行为包与资源包各一个" aria-label="zip 包根目录下必须只有一个项目根目录，且含行为包与资源包各一个"><svg><use href="#i-info" /></svg></button>
+        </label>
+        <div class="path-picker">
+          <input class="input" id="tiPath" readonly placeholder="选择一个 .zip 模板包" />
+          <button class="btn" id="btnPickTemplateZip">选择</button>
+        </div>
+        <div class="field-error" id="tiPathError">模板包结构不合法</div>
+      </div>
+
+      <div class="field">
+        <label class="field-label">识别结果</label>
+        <div class="subform" id="tiResult">
+          <div class="subform-empty">选择模板包后自动校验项目根目录与包的完整性</div>
+        </div>
+      </div>
+
+      <div class="field" id="tiNameField">
+        <label class="field-label" for="tiName">
+          模板名称
+          <button type="button" class="hint" data-tip="新建项目时显示在模板下拉里" aria-label="新建项目时显示在模板下拉里"><svg><use href="#i-info" /></svg></button>
+        </label>
+        <input class="input" id="tiName" placeholder="例如：我的模组骨架" />
+        <div class="field-error">模板名称不能为空</div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" id="btnDoTemplateImport" aria-disabled="true">导入</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 从项目生成模板 ================= -->
+<div class="overlay" id="modal-tplfromproject" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tpTitle">
+    <div class="modal-head">
+      <h2 id="tpTitle">从项目生成模板</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+
+    <div class="modal-body">
+      <div class="field">
+        <label class="field-label" for="tpProject">来源项目</label>
+        <select class="select" id="tpProject"></select>
+        <div class="field-hint" id="tpProjectHint"></div>
+      </div>
+
+      <div class="field" id="tpNameField">
+        <label class="field-label" for="tpName">
+          模板名称
+          <button type="button" class="hint" data-tip="新建项目时显示在模板下拉里" aria-label="新建项目时显示在模板下拉里"><svg><use href="#i-info" /></svg></button>
+        </label>
+        <input class="input" id="tpName" placeholder="例如：我的模组骨架" />
+        <div class="field-error">模板名称不能为空</div>
+      </div>
+
+      <!-- 反向替换是字面量替换，会改写与命名空间/作品名同名的普通文本。
+           这条边界必须写在用户做决定的地方，而不是只躺在文档里。 -->
+      <div class="notice" style="margin:0">
+        <span class="notice-icon"><svg><use href="#i-info" /></svg></span>
+        <span class="notice-body">
+          <span class="notice-title">生成时会做反向替换</span>
+          <span class="notice-desc">项目的命名空间、项目名称、作品名称会被替换成 MCDEVS_ 占位符。这是字面量替换，注释里出现同名文本也会一并改写，生成后请检查模板内容。</span>
+        </span>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" id="btnDoTemplateFromProject">生成</button>
     </div>
   </div>
 </div>
