@@ -419,6 +419,47 @@ pub fn delete_project_dir(dir: &Path) -> AppResult<()> {
     Ok(())
 }
 
+/// 批量导入候选枚举：扫 `root` 下的**一级子目录**，返回所有符合项目结构的候选。
+///
+/// 用途：导入项目弹窗里勾选「导入 <上级目录> 中全部的包」后，前端要先把候选列出来
+/// 让用户确认，再逐项走 `project.import`。
+///
+/// 三条语义（与 `game::scan_root` 保持同一口径）：
+/// 1. **只扫一级子目录**，不递归、也不把 `root` 自身算进去——调用方选中的是「上级
+///    目录」，它本身通常不是项目；
+/// 2. **单个目录不符合结构就跳过，不整体报错**：上级目录里混着 README、旧备份、
+///    单个包是很常见的，一个坏目录不该让整批导入失败；
+/// 3. 结果为空返回空列表而不是错误——「没找到候选」是正常的业务结果，由前端提示。
+///
+/// 预检口径完全复用 `probe_import_dir`（它内部又复用 `discover_packs`），
+/// 不在这里另写一套结构判断，避免「批量候选能过、单项导入失败」这种分叉。
+pub fn scan_project_dirs(root: &Path) -> AppResult<Vec<ImportProbe>> {
+    if !root.is_dir() {
+        return Err(AppError::not_found(format!(
+            "目录不存在：{}",
+            root.display()
+        )));
+    }
+
+    let mut candidates = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        // 跳过非目录（散落的 manifest.json、说明文件等）
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+
+        match probe_import_dir(&entry.path()) {
+            Ok(probe) => candidates.push(probe),
+            Err(_) => continue,
+        }
+    }
+
+    // 按项目名排序：候选列表要给人看，顺序不能依赖文件系统的枚举顺序
+    candidates.sort_by(|a, b| a.folder_name.cmp(&b.folder_name));
+    Ok(candidates)
+}
+
 /// 预检一个待导入目录：校验它符合项目结构，并推导弹窗的默认值。
 ///
 /// 结构校验由 `discover_packs` 完成：必须识别到**恰好各一个**行为包与资源包，
@@ -804,6 +845,156 @@ mod tests {
     fn probe_rejects_missing_dir() {
         let err = probe_import_dir(Path::new("C:\\__mcdev_no_such_dir__")).unwrap_err();
         assert_eq!(err.kind, crate::error::ErrorKind::NotFound);
+    }
+
+    /* ── 批量导入候选枚举（project.scanDirs） ── */
+
+    /// 造一个结构完整的项目目录（行为包 + 资源包各一个）
+    fn make_project(dir: &Path, tag: &str, display_name: &str) {
+        let _ = fs::create_dir_all(dir);
+        write_pack(
+            &dir.join(format!("{}_bp", tag)),
+            &format!("{}-b-uuid", tag),
+            "data",
+        );
+        write_pack(
+            &dir.join(format!("{}_rp", tag)),
+            &format!("{}-r-uuid", tag),
+            "resources",
+        );
+
+        // 给行为包补一个可读的作品名，便于断言 displayName 的推导
+        let manifest = dir.join(format!("{}_bp", tag)).join("manifest.json");
+        if let Ok(text) = fs::read_to_string(&manifest) {
+            if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) {
+                value["header"]["name"] = serde_json::json!(display_name);
+                let _ = fs::write(&manifest, serde_json::to_string(&value).unwrap());
+            }
+        }
+    }
+
+    /// 两个合法子目录 → 两个候选，字段与单项目预检一致
+    #[test]
+    fn scan_dirs_returns_all_valid_children() {
+        let root = temp_root("scan_valid");
+        make_project(&root.join("Alpha"), "a", "阿尔法");
+        make_project(&root.join("Beta"), "b", "贝塔");
+
+        let candidates = scan_project_dirs(&root).unwrap();
+        assert_eq!(candidates.len(), 2, "两个合法子目录都应成为候选");
+
+        // 按 folderName 排序，顺序稳定
+        assert_eq!(candidates[0].folder_name, "Alpha");
+        assert_eq!(candidates[1].folder_name, "Beta");
+        assert_eq!(candidates[0].display_name, "阿尔法");
+        assert_eq!(candidates[1].display_name, "贝塔");
+        assert_eq!(candidates[0].packs.len(), 2);
+        // path 是子目录的绝对路径，不是 root
+        assert!(candidates[0].path.ends_with("Alpha"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 混入不含 manifest 的目录 → 跳过，不影响合法项
+    #[test]
+    fn scan_dirs_skips_dir_without_manifest() {
+        let root = temp_root("scan_no_manifest");
+        make_project(&root.join("Good"), "g", "好的");
+        let _ = fs::create_dir_all(root.join("JustDocs"));
+        fs::write(root.join("JustDocs").join("readme.txt"), "x").unwrap();
+
+        let candidates = scan_project_dirs(&root).unwrap();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].folder_name, "Good");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 混入结构不符（只有一个包）的目录 → 跳过，不影响合法项
+    #[test]
+    fn scan_dirs_skips_dir_with_single_pack() {
+        let root = temp_root("scan_single_pack");
+        make_project(&root.join("Good"), "g", "好的");
+        // 只有行为包，缺资源包
+        write_pack(
+            &root.join("HalfBaked").join("behavior_pack"),
+            "h-uuid",
+            "data",
+        );
+
+        let candidates = scan_project_dirs(&root).unwrap();
+        assert_eq!(candidates.len(), 1, "单包目录不能成为候选");
+        assert_eq!(candidates[0].folder_name, "Good");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 根目录下的散落文件被忽略（只枚举子目录）
+    #[test]
+    fn scan_dirs_ignores_files_at_root() {
+        let root = temp_root("scan_files");
+        make_project(&root.join("Only"), "o", "唯一");
+        fs::write(root.join("manifest.json"), "{}").unwrap();
+
+        let candidates = scan_project_dirs(&root).unwrap();
+        assert_eq!(candidates.len(), 1);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 根目录自身符合项目结构时也**不**把它算进候选（只扫子目录）
+    #[test]
+    fn scan_dirs_does_not_include_root_itself() {
+        let root = temp_root("scan_root_self");
+        // root 自身就是一个合法项目
+        write_pack(&root.join("behavior_pack"), "b-uuid", "data");
+        write_pack(&root.join("resource_pack"), "r-uuid", "resources");
+
+        let candidates = scan_project_dirs(&root).unwrap();
+        assert!(
+            candidates.is_empty(),
+            "root 自身不是「上级目录中的包」，实际：{:?}",
+            candidates
+                .iter()
+                .map(|c| &c.folder_name)
+                .collect::<Vec<_>>()
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 没有候选时返回空列表而不是错误
+    #[test]
+    fn scan_dirs_returns_empty_for_no_candidates() {
+        let root = temp_root("scan_empty");
+        let _ = fs::create_dir_all(root.join("NotAProject"));
+
+        let candidates = scan_project_dirs(&root).unwrap();
+        assert!(candidates.is_empty());
+        assert_eq!(candidates.len(), 0);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 根目录不存在 → NotFound
+    #[test]
+    fn scan_dirs_rejects_missing_root() {
+        let err = scan_project_dirs(Path::new("C:\\__mcdev_no_such_scan_dir__")).unwrap_err();
+        assert_eq!(err.kind, crate::error::ErrorKind::NotFound);
+        assert!(err.message.contains("目录不存在"), "实际：{}", err.message);
+    }
+
+    /// 根目录是文件 → NotFound（is_dir 校验失败）
+    #[test]
+    fn scan_dirs_rejects_file_as_root() {
+        let root = temp_root("scan_file_root");
+        let file = root.join("not_a_dir.txt");
+        fs::write(&file, "x").unwrap();
+
+        let err = scan_project_dirs(&file).unwrap_err();
+        assert_eq!(err.kind, crate::error::ErrorKind::NotFound);
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// 导入时 display_name 传空则退回目录名

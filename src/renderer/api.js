@@ -50,6 +50,10 @@ export const api = {
   createProject: (payload) => call('project.create', payload),
   importProject: (payload) => call('project.import', payload),
   probeImportProject: (path) => call('project.probe', { path }),
+  // 批量导入预检：传**上级目录**，内核逐个一级子目录预检并返回 ImportProbe 数组
+  // （结构与 project.probe 一致：path/folderName/displayName/namespace/packs）。
+  // 结构不符的子目录由内核跳过；空数组表示没有候选，不是错误。
+  scanProjectDirs: (path) => call('project.scanDirs', { path }),
   removeProject: (id) => call('project.remove', { id }),
   deleteProject: (id) => call('project.delete', { id }),
   pinProject: (id, pinned) => call('project.pin', { id, pinned }),

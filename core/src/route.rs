@@ -375,6 +375,17 @@ pub fn route(req: Request) -> AppResult<Value> {
 
             Ok(serde_json::to_value(probe)?)
         }
+        "project.scanDirs" => {
+            // 批量导入候选枚举：勾选「导入 <上级目录> 中全部的包」后，
+            // 前端先把上级目录下符合项目结构的一级子目录列出来让用户确认。
+            //
+            // 这里**不做 registry 去重**：已导入的项目由前端在逐项导入时跳过，
+            // 与「导入游戏」的批量模式一致。内核若在这里过滤，前端就拿不到
+            // 「哪些已存在」的信息，没法给用户展示「N 个已导入、M 个新增」。
+            let path = req.str_param("path")?;
+            let candidates = project::scan_project_dirs(&PathBuf::from(&path))?;
+            Ok(serde_json::to_value(candidates)?)
+        }
         "project.import" => {
             let path = req.str_param("path")?;
             let namespace = req.opt_str("namespace").unwrap_or_default();

@@ -802,6 +802,22 @@
         <div class="field-error" id="ipPathError">该目录下没有可导入的包</div>
       </div>
 
+      <!-- 批量导入开关：选目录成功后始终显示；勾选则预览并逐个导入「上级目录」下
+           所有符合项目结构的子目录。
+           默认 display:none —— .switch-row 是 display:flex，会压过浏览器默认的
+           [hidden]{display:none}，用 hidden 属性根本藏不住（导出弹窗踩过同一个坑），
+           所以这里用内联 display 控制显隐。 -->
+      <label class="switch-row" style="display:none" id="ipBulkRow">
+        <span>
+          <span class="field-label" style="color:var(--text)" id="ipBulkLabel"></span>
+          <span class="field-hint" style="display:block">批量导入时作品名与命名空间按各目录自动识别</span>
+        </span>
+        <span class="switch">
+          <input type="checkbox" id="ipBulkToggle" />
+          <span class="track"></span>
+        </span>
+      </label>
+
       <div class="field">
         <label class="field-label">识别结果</label>
         <div class="subform" id="ipResult">
