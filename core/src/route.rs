@@ -636,6 +636,42 @@ pub fn route(req: Request) -> AppResult<Value> {
             Ok(value)
         }
 
+        // ── 导出：校验 + 扫清单（同步），打包在独立线程跑，进度走 stdout 通知 ──
+        //
+        // 这里只做「能立刻判定对错」的事：参数、目录、包结构、必备条目。
+        // 真正的写盘全部交给后台线程，否则主循环会被卡住，连取消都收不到。
+        "export.project" => {
+            let project_id = req.str_param("projectId")?;
+            let target_zip = req.str_param("targetZip")?;
+            let use_gitignore = req
+                .get("useGitignore")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+
+            crate::export::start_project(&project_id, &target_zip, use_gitignore)?;
+            Ok(json!({ "started": true }))
+        }
+        "export.world" => {
+            let level_id = req.str_param("levelId")?;
+            let target_zip = req.str_param("targetZip")?;
+            let embed_packs = req
+                .get("embedPacks")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let use_gitignore = req
+                .get("useGitignore")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+
+            crate::export::start_world(&level_id, &target_zip, embed_packs, use_gitignore)?;
+            Ok(json!({ "started": true }))
+        }
+        "export.cancel" => {
+            // 幂等：没有任务时也返回成功，前端不必先查询再取消
+            crate::export::cancel()?;
+            Ok(json!({ "cancelled": true }))
+        }
+
         // ── 测试 ──
         "test.start" => {
             let project_id = req.str_param("projectId")?;

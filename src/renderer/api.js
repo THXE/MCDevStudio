@@ -60,10 +60,9 @@ export const api = {
   bindWorld: (payload) => call('world.bind', payload),
   unbindWorld: (levelId) => call('world.unbind', { levelId }),
   newLevelId: () => call('world.newLevelId'),
-  // 导出存档：targetDir 是**目录**而非文件名——文件名由内核对 levelId 拼成
-  // `<levelId>.mcworld`，前端只负责让用户挑一个落点目录，不掺和命名。
-  // 返回 { path } 是实际写出的目录绝对路径，用于提示用户到哪去找。
-  exportWorld: (levelId, targetDir) => call('world.export', { levelId, targetDir }),
+  // 世界导出已改走真正的 zip 打包（window.mcdev.export.world → 内核 export.world），
+  // 不再经过这里的 world.export「目录副本」链路，故原先的 exportWorld 封装已删除。
+  // 内核的 world.export 路由仍保留，供 CLI / 兼容用途，前端不再调用。
 
   // ── 测试 ──
   startTest: (payload) => call('test.start', payload),

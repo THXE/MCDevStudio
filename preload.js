@@ -126,5 +126,27 @@ contextBridge.exposeInMainWorld('mcdev', {
     import: (payload) => ipcRenderer.invoke('template:import', payload),
     fromProject: (payload) => ipcRenderer.invoke('template:fromProject', payload),
     remove: (payload) => ipcRenderer.invoke('template:remove', payload)
+  },
+
+  /**
+   * 导出项目 / 世界为 zip。契约见 docs/导出功能.md。
+   *
+   * project/world/cancel 走 invoke：参数校验与任务启动都是内核的同步判断，
+   * 失败会以 reject 形式直接回到渲染层（例如「已有导出任务在进行中」）。
+   * 启动成功只代表**任务已排队**，真正的结果由 onEvent 推送。
+   *
+   * onEvent 收到的事件形如 `{ type: 'progress'|'done'|'failed'|'cancelled', ... }`，
+   * 字段含义见该文档 §3.2「四种通知」；返回退订函数，弹窗关闭时务必调用，
+   * 否则窗口一生效期内会累积监听器。
+   */
+  export: {
+    project: (payload) => ipcRenderer.invoke('export:project', payload),
+    world: (payload) => ipcRenderer.invoke('export:world', payload),
+    cancel: () => ipcRenderer.invoke('export:cancel'),
+    onEvent: (handler) => {
+      const listener = (_event, payload) => handler(payload);
+      ipcRenderer.on('export:event', listener);
+      return () => ipcRenderer.removeListener('export:event', listener);
+    }
   }
 });

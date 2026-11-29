@@ -92,7 +92,9 @@ MCDevStudio 只做这四件事，并且把每个动作都做成**可预期**的�
 
 **为什么只依赖 `serde` / `serde_json`**
 
-本机没有 MSVC，任何触发 `cc-rs` 的 crate 都会编译失败。因此 MD5、BASE64、UUID、ISO8601、NBT 读写全部自己实现，零 C 依赖。
+本机没有 MSVC，任何触发 `cc-rs` 的 crate 都会编译失败；而 cargo 构建环境**完全断网**，取不到新 crate。因此 MD5、BASE64、UUID、ISO8601、NBT 读写全部自己实现，零 C 依赖。
+
+同一个约束也决定了**导出功能的 zip 是自己手写的**（`core/src/zipwriter.rs`，store 模式不压缩）：引 `zip`/`flate2` 不可行，而手写 DEFLATE 的代码量与风险远超「省点体积」的收益。详见 **[导出功能](docs/导出功能.md)** 第二节。
 
 ---
 
@@ -272,7 +274,10 @@ MCDevStudio/
 │       ├── logbuf.rs       日志缓冲
 │       ├── auth.rs         登录态落盘
 │       ├── hotreload.rs    热重载辅助包生成、部署与回收
-│       └── download.rs     清单校验与原子安装
+│       ├── download.rs     清单校验与原子安装
+│       ├── export.rs       导出编排（扫清单 → .part → rename，独立线程）
+│       ├── gitignore.rs    .gitignore 解析与匹配（导出排除规则）
+│       └── zipwriter.rs    手写 store 模式 zip 写入（零依赖）
 │
 ├── templates/                  内置模板（只读，随软件分发）
 │   ├── blank/                  空白模组
@@ -306,6 +311,7 @@ MCDevStudio/
 │   通用 IPC：dialog:select-directory / dialog:save-file / file:write-text
 │             （选路径与写文本分开，日志保存与世界导出共用）
 │             shell:open-code —— 拉起 VS Code 打开项目目录
+│             export:project / export:world / export:cancel + export:event 推送
 │
 ├── docs/                   文档
 ├── tools/                  开发期自动化脚本（含各模块自测与探针）
@@ -334,19 +340,18 @@ MCDevStudio/
 | **下载游戏** | 服务发现、Cookie 换 MCS 令牌、版本清单、CDN 签名、Range 续传下载、解压、逐文件 MD5 校验、原子安装 |
 | **模组热重载** | 游戏内按键（默认 F8）重载 MODSDK 脚本，物品栏 tip + 聊天框提示；辅助行为包随测试会话自动生成与回收 |
 | **模板系统** | 项目统一从模板创建：内置三项 + 单 zip 导入 + 从已有项目反向生成；占位符替换覆盖目录名/文件名/文本内容，UUID 每次重生成 |
-| **世界导出** | 存档目录复制到用户选定位置（内核 `world.export`）；日志保存走 `dialog.save-file` + `file:write-text` |
+| **导出** | **项目导出**（行为包/资源包打成 zip）与**世界导出**（存档 zip，可选内嵌绑定项目的两个包）；共用弹窗、进度与排除范式，支持按 `.gitignore` 排除；日志保存走 `dialog.save-file` + `file:write-text` |
 | **用 VS Code 打开项目** | 右键菜单一项：主进程 `shell:open-code` 拉起 VS Code。PATH 里没有 `code` 时查注册表找安装位置，仍失败则提示加 PATH / 更新 VS Code |
 
 ### 未实现
 
 | 优先级 | 功能 | 阻塞点 |
 | --- | --- | --- |
-| P1 | 项目导出 | 菜单项保留但**禁用**（菜单里唯一的禁用项），需内核实现打包 |
 | P1 | 复制项目 | **菜单项已整项移除**，需 `project.duplicate` + manifest UUID 重写 |
 | P2 | 多开与联机 | 需完整 RPC 协议 |
 | P2 | 深度文件校验 | 安装期逐文件 MD5 已实现；缺「对已装版本重校验」入口 |
 
-> 菜单里保留的禁用项只有「导出」一项，带 `aria-disabled` 与 tooltip 说明，**不会点了没反应、也不会谎称在做**。
+> 项目右键菜单现在**没有禁用项**了：「导出」本轮已实现，「复制」已整项移除。
 > 「复制」则直接删掉了——与其留一个点不动的灰条，不如把这项从菜单里拿掉。
 
 完整清单见 **[功能清单](docs/功能清单.md)**，登录与下载的实现契约与验证边界见 **[登录与下载](docs/登录与下载.md)**。
@@ -484,6 +489,7 @@ python tools\build-icons.py --source "D:\path\to\icon.png"
 | [开发者数据](docs/开发者数据.md) | **首页开发者数据**：接口契约、字段口径、验证边界 |
 | [热重载](docs/热重载.md) | **模组热重载实现**：辅助行为包生成、按键链路、提示双通道、技术边界与验证情况 |
 | [模板系统](docs/模板系统.md) | **模板系统实现契约**：包规范、占位符、UUID 重生成、内核 RPC、IPC 通道、前端形态与验证边界 |
+| [导出功能](docs/导出功能.md) | **项目/世界导出实现契约**：手写 store 模式 zip、`.gitignore` 排除、`.part` → rename、进度与取消、验收边界 |
 | [登录与下载实现分析](docs/mcdev_income登录与下载实现分析.md) | 参考项目 mcdev_income 的登录与下载实现分析 |
 | [热重载实现分析](docs/MCDevHelper热重载实现分析.md) | **参考项目 MCDevHelper 的游戏内热重载完整实现**（三层架构、按键、IPC、五类资源） |
 | [功能清单](docs/功能清单.md) | 功能清单与待办 |

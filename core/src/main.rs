@@ -5,7 +5,9 @@ mod auth;
 mod config;
 mod download;
 mod error;
+mod export;
 mod game;
+mod gitignore;
 mod hash;
 mod hotreload;
 mod launch;
@@ -19,24 +21,46 @@ mod rpc;
 mod session;
 mod template;
 mod world;
+mod zipwriter;
 
 use std::io::{self, BufRead, Write};
+use std::sync::Mutex;
+
+/// stdout 的全局写锁。
+///
+/// 主循环回响应、导出线程发进度通知，两个线程写同一个 stdout。没有共享锁时
+/// 两行可能交错成半行，前端按行解析 JSON 就会炸——而且这种错只在导出时偶发，
+/// 极难复现。所以所有整行写都必须经过 [`write_stdout_line`]。
+static STDOUT_LOCK: Mutex<()> = Mutex::new(());
+
+/// 持锁写一整行 JSON 并 flush。
+///
+/// 接收 `&Value` 而不是 `&str`：序列化也放进锁内，调用方就没机会「先序列化、
+/// 再加换行」各写一次。锁覆盖「序列化 + 写 + flush」全程——只写不 flush 时，
+/// 另一线程的 flush 可能先把本行推出去一半；反之则可能丢内容。
+pub fn write_stdout_line(value: &serde_json::Value) -> io::Result<()> {
+    let stdout = io::stdout();
+    let guard = match STDOUT_LOCK.lock() {
+        Ok(guard) => guard,
+        // 锁中毒仍要能写：导出线程 panic 不该让主循环再也发不出响应
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let mut lock = stdout.lock();
+    writeln!(lock, "{}", value)?;
+    lock.flush()?;
+    drop(guard);
+    Ok(())
+}
 
 fn main() {
     // 启动后主动发一条 ready 通知，Electron 侧据此解锁界面
-    {
-        let ready = rpc::notification(
-            "core.ready",
-            serde_json::json!({ "version": env!("CARGO_PKG_VERSION") }),
-        );
-        let stdout = io::stdout();
-        let mut lock = stdout.lock();
-        let _ = writeln!(lock, "{}", ready);
-        let _ = lock.flush();
-    }
+    let ready = rpc::notification(
+        "core.ready",
+        serde_json::json!({ "version": env!("CARGO_PKG_VERSION") }),
+    );
+    let _ = write_stdout_line(&ready);
 
     let stdin = io::stdin();
-    let stdout = io::stdout();
 
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
@@ -50,11 +74,7 @@ fn main() {
             Err(err) => rpc::failure(None, &err),
         };
 
-        let mut lock = stdout.lock();
-        if writeln!(lock, "{}", response).is_err() {
-            break;
-        }
-        if lock.flush().is_err() {
+        if write_stdout_line(&response).is_err() {
             break;
         }
     }

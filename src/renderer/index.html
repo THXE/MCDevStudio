@@ -618,12 +618,8 @@
   <!-- 通过 VSCode 打开：走主进程 shell.openCode（拉起 code 命令），真实可用。
        失败原因（如未装 VS Code / 不在 PATH）由主进程给出可读文案，界面原样提示。 -->
   <button class="ctx-item" data-act="vscode"><svg><use href="#i-code" /></svg>通过 VSCode 打开</button>
-  <!-- 本菜单只剩「导出」一项是诚实禁用：点了不做任何事，靠 data-tip 说明原因。
-       禁用样式**不能**用 pointer-events:none——那样连 mouseover 都收不到，
-       tooltip 就永远不弹，等于「点了没反应也没解释」。改为降透明度 +
-       默认光标，并在点击处理器里拦截。 -->
-  <button class="ctx-item" data-act="export" aria-disabled="true"
-          data-tip="项目导出规划中，暂未实现"><svg><use href="#i-export" /></svg>导出</button>
+  <!-- 导出：真实可用，打开导出弹窗（项目模式），走 export.project 打包成 zip。 -->
+  <button class="ctx-item" data-act="export"><svg><use href="#i-export" /></svg>导出</button>
   <div class="ctx-sep"></div>
   <button class="ctx-item" data-act="pin"><svg><use href="#i-pin" /></svg><span class="ctx-label">置顶</span></button>
   <button class="ctx-item" data-act="remove"><svg><use href="#i-minus" /></svg>移除</button>
@@ -1032,6 +1028,126 @@
     <div class="modal-foot">
       <button class="btn ghost" data-close>取消</button>
       <button class="btn primary" id="btnDoImport" aria-disabled="true">导入</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 导出（项目 / 世界共用） =================
+     项目右键「导出」与世界行的「导出世界」都进这个弹窗，靠 #exMode 区分：
+     两者字段几乎相同（导出目录 + 压缩包名 + 选项），只有选项区文案与
+     「是否内嵌项目包」这一项不同，共用一个弹窗比复制两个弹窗更不容易漂移。
+
+     表单视图 #exForm 与进度视图 #exProgress 互斥显示：
+     点「导出」后切进度视图，关闭按钮与「导出」按钮一并禁用，
+     只留「取消」——避免用户在打包中途关窗留下半截 .part。 -->
+<div class="overlay" id="modal-export" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="exTitle">
+    <div class="modal-head">
+      <h2 id="exTitle">导出项目</h2>
+      <!-- 刻意**不带** data-close：通用 [data-close] 处理器会无条件 closeOverlay，
+           绕过「打包中不许关窗」的守卫，结果是弹窗关掉但 exportUi.phase 仍停在
+           running，用户既看不到进度、也重开不了弹窗（openExportModal 有 running 守卫）。
+           这个按钮的关闭逻辑完全由 initExportModal 的显式 handler 接管。 -->
+      <button class="icon-btn" id="exClose" aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+
+    <div class="modal-body">
+      <!-- ---------- 表单视图 ---------- -->
+      <div id="exForm">
+        <div class="field">
+          <label class="field-label" for="exDir">导出目录</label>
+          <div class="path-picker">
+            <input class="input" id="exDir" readonly placeholder="选择一个目录存放压缩包" />
+            <button class="btn" id="btnPickExportDir">选择</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="exName">压缩包名称</label>
+          <input class="input" id="exName" spellcheck="false" />
+          <div class="field-hint" id="exNameHint"></div>
+        </div>
+
+        <div class="field">
+          <label class="field-label">选项</label>
+          <div class="switch-group" style="margin-bottom:0">
+            <label class="switch-row" style="padding:9px 0">
+              <span>
+                <span class="field-label" style="color:var(--text)">按 .gitignore 排除</span>
+                <span class="field-hint" style="display:block">跳过被 .gitignore 忽略的文件与目录；无此文件时全量导出</span>
+              </span>
+              <span class="switch">
+                <input type="checkbox" id="exUseGitignore" checked />
+                <span class="track"></span>
+              </span>
+            </label>
+            <!-- 仅世界模式显示：把绑定项目的资源包/行为包一并打进 zip。
+                 用 .hidden 类而非 hidden 属性：.switch-row 是 display:flex，
+                 会压过浏览器默认的 [hidden]{display:none}，属性隐藏不生效。 -->
+            <label class="switch-row hidden" id="exEmbedRow" style="padding:9px 0">
+              <span>
+                <span class="field-label" style="color:var(--text)">内嵌项目包</span>
+                <span class="field-hint" style="display:block">把该世界绑定项目的资源包与行为包一并导出</span>
+              </span>
+              <span class="switch">
+                <input type="checkbox" id="exEmbedPacks" />
+                <span class="track"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="notice hidden" id="exNotice" style="margin:0">
+          <span class="notice-icon"><svg><use href="#i-alert" /></svg></span>
+          <span class="notice-body">
+            <span class="notice-title" id="exNoticeTitle"></span>
+            <span class="notice-desc" id="exNoticeDesc"></span>
+          </span>
+        </div>
+      </div>
+
+      <!-- ---------- 进度视图（默认隐藏；切换用 .hidden 类，理由见 renderExportUi） ---------- -->
+      <div id="exProgress" class="hidden">
+        <div class="field">
+          <label class="field-label" id="exProgressLabel">正在打包</label>
+          <div class="progress-line">
+            <div class="progress-track">
+              <div class="progress-fill" id="exFill" style="width:0%"></div>
+            </div>
+            <span class="progress-pct" id="exPct">0%</span>
+          </div>
+          <div class="field-hint" id="exProgressCount">0 / 0 个条目</div>
+        </div>
+
+        <div class="field">
+          <label class="field-label">当前条目</label>
+          <div class="subform" style="max-height:132px;overflow-y:auto;padding:6px 9px">
+            <div class="field-hint" id="exCurrentFile" style="word-break:break-all">准备中</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ---------- 结果视图（成功） ---------- -->
+      <div id="exResult" class="hidden">
+        <div class="field">
+          <label class="field-label">导出完成</label>
+          <div class="subform" style="padding:9px 11px">
+            <div class="field-hint" id="exResultPath" style="word-break:break-all;color:var(--text)"></div>
+            <div class="field-hint" id="exResultMeta" style="margin-top:4px"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <!-- 底栏按钮的显隐同样走 .hidden 类：.btn 是 inline-flex，hidden 属性不生效 -->
+      <button class="btn ghost hidden" id="exOpenFolder">打开所在目录</button>
+      <span style="margin-right:auto"></span>
+      <!-- 「取消」同样刻意不带 data-close：打包中它要变成「取消导出」（调 export.cancel），
+           带 data-close 会被通用处理器抢先关掉弹窗，任务却还在后台跑。 -->
+      <button class="btn ghost" id="exCancel">取消</button>
+      <button class="btn primary" id="btnDoExport" aria-disabled="true">导出</button>
+      <button class="btn hidden" id="exCloseResult">完成</button>
     </div>
   </div>
 </div>
