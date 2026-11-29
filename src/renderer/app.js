@@ -3193,7 +3193,8 @@ function subscribeDownloadProgress() {
       renderDownloadProgress(progress);
       renderDownloadAction();
       renderDownloadOrb();
-      finishDownload();
+      // 把 done 事件传下去：finishDownload 要用 registered 决定提示语义
+      finishDownload(progress);
       return;
     }
 
@@ -3598,12 +3599,42 @@ function initDownloadOrb() {
   }
 }
 
-/** 安装完成：关弹窗、刷新游戏列表 */
-async function finishDownload() {
-  // 措辞必须体现「已进入游戏列表」：内核在 download.commit 里会顺带登记版本
-  // （见 route.rs 的 register_installed_game），用户不需要再手动导入一遍。
-  // 若这里只说「安装完成」，用户仍会去点「导入游戏」，等于把已经完成的事再做一次。
-  toast('游戏已安装并加入游戏列表', 'success');
+/**
+ * 安装完成：关弹窗、刷新游戏列表。
+ *
+ * @param {object} [progress] 本次 stage:'done' 的进度事件。
+ *
+ * 为什么要看 progress.registered：内核 download.commit 装完会顺带登记版本
+ * （route.rs 的 register_installed_game），登记成功才是「用户无需手动导入就能
+ * 在游戏列表里看到」。登记失败时文件已落盘但列表里没有，此时若还弹
+ * 「已加入游戏列表」，就是对着没达成的事做承诺——用户去游戏页找不到版本，
+ * 会以为界面在骗人。
+ *
+ * 字段约定（主进程 ipc-auth.js 的 emitProgress）：
+ *   registered === false → 事件带 registered:false，message 是带版本号的自助文案
+ *   registered === true 或旧内核无该字段 → 不带 registered 字段
+ * 所以判断必须是 `=== false`（严格相等）。用 `!progress.registered` 会把
+ * 「旧内核的 undefined」也算成失败，凭空吓用户一跳。
+ */
+async function finishDownload(progress) {
+  // 措辞必须体现「已进入游戏列表」：用户不需要再手动导入一遍。
+  // 若只说「安装完成」，用户仍会去点「导入游戏」，等于把已经完成的事再做一次。
+  if (progress && progress.registered === false) {
+    // 主进程已经写好了带版本号的自助文案（说明「装好了」+「列表里没有」+「怎么办」），
+    // 直接用它，避免两处各写一版走样；取不到时退回一句同义兜底。
+    //
+    // 类型用 error 而不是 success/info：
+    //   - success 显然错，登记没成功；
+    //   - info 在当前 ui.js 里走 `glyph = '#i-check'`（对勾）且没有颜色类，
+    //     视觉上与成功几乎一样，用户扫一眼会以为「加进列表了」。
+    //   - error 是警告三角 + 橙红色，与「需要你手动补一步」的语义一致。
+    toast(
+      progress.message || '游戏已安装，但未能加入游戏列表，请到游戏页手动导入',
+      'error'
+    );
+  } else {
+    toast('游戏已安装并加入游戏列表', 'success');
+  }
 
   // 注意：**不在这里退订**。订阅是全局唯一的，退订后下一次下载就收不到进度。
   // 终态清理只做「收起悬浮球与面板」。
