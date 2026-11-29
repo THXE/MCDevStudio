@@ -1,13 +1,21 @@
-# MCDevStudio
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-
-《我的世界》网易版的**开发者测试工具**。轻量、可控、可预期——用 Electron + Rust 重做官方 MCStudio 最常用的那部分。
+<div align="center">
+  <img src="assets/icon.png" width="120" alt="MCDevStudio 图标">
+  <h1>MCDevStudio</h1>
+  <p>《我的世界》网易版的<strong>开发者测试工具</strong> —— 轻量、可控、可预期</p>
+  <p>用 Electron + Rust 重做官方 MCStudio 最常用的那部分</p>
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+    <img src="https://img.shields.io/badge/Electron-45.4.1-47848F?logo=electron&logoColor=white" alt="Electron 45.4.1">
+    <img src="https://img.shields.io/badge/Rust-1.97.1-000000?logo=rust&logoColor=white" alt="Rust 1.97.1">
+    <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11">
+  </p>
+</div>
 
 ---
 
 ## 目录
 
+- [界面](#界面)
 - [它解决什么问题](#它解决什么问题)
 - [技术栈](#技术栈)
 - [开发依赖](#开发依赖)
@@ -18,6 +26,29 @@
 - [前端规范](#前端规范)
 - [核心功能实现](#核心功能实现)
 - [文档索引](#文档索引)
+
+---
+
+## 界面
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/templates.png" alt="模板页"><br>
+      <sub><b>模板</b> —— 空白模组 / 物品扩展 / 方块包，从模板一键建项目</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/settings.png" alt="设置页"><br>
+      <sub><b>设置</b> —— 账号与安全、游戏、开发测试、外观、关于</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="assets/screenshots/log.png" width="72%" alt="测试日志窗"><br>
+      <sub><b>测试日志</b> —— 通道分流、噪音过滤、搜索跳转、字号缩放</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -199,9 +230,10 @@ MCDevStudio/
 ├── package.json
 ├── LICENSE                 MIT 许可全文
 │
-├── assets/                 应用图标（多尺度位图）
+├── assets/                 应用图标与文档素材
 │   ├── icon.ico            16/24/32/48/64/128/256，窗口与任务栏
-│   └── icon.png            512×512，文档引用
+│   ├── icon.png            512×512，窗口与 README 头部
+│   └── screenshots/        README 界面截图（示例数据，不含个人信息）
 │
 ├── core/                   Rust 业务内核
 │   ├── Cargo.toml
