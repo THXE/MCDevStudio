@@ -1,6 +1,20 @@
 /* 校验 Ctrl +/- 缩放：字号、上限下限、复位、持久化、滚动补偿 */
 (async () => {
   const consoleEl = document.getElementById('console');
+
+  // 先注入几行日志再取 .log-text。
+  //
+  // 为什么必须注入：日志窗空闲时控制台是空态，里面只有 .log-empty，没有
+  // .log-line / .log-text。原来的探针在文件开头直接 querySelector('.log-text')，
+  // 拿到 null，于是「正文与容器字号同步」这条断言**恒为 false**——它不是真的
+  // 发现了缺陷，而是断言对象压根不存在。MC_LOG_TEST 走的是真实行模型管线
+  // （pushLine → classify → buildRow），注入后 .log-text 才存在且带真实样式。
+  window.MC_LOG_TEST([
+    { source: 'stdout', text: '20:00:01[Scripting][inform]-缩放探针样例行一' },
+    { source: 'stdout', text: '20:00:02[Scripting][inform]-缩放探针样例行二' },
+    { source: 'stdout', text: '20:00:03[Scripting][inform]-缩放探针样例行三' }
+  ]);
+
   const area = consoleEl.querySelector('.log-text');
   const hint = document.getElementById('zoomLevel');
 

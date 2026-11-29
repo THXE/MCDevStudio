@@ -26,6 +26,8 @@
   <symbol id="i-save" viewBox="0 0 16 16"><path d="M3 3h7.2L13 5.8V13H3V3Z"/><path d="M5.6 3v3.2h4.6V3M5.6 13v-3.4h4.8V13"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M12.9 8a4.9 4.9 0 1 1-1.55-3.6"/><path d="M13.1 2.9v2.6h-2.6"/></symbol>
   <symbol id="i-play" viewBox="0 0 16 16"><path d="M5.6 3.6 12 8l-6.4 4.4V3.6Z"/></symbol>
+  <!-- 暂停：两条等宽竖条。与 i-play 同 viewBox，切换时视觉重心不跳。 -->
+  <symbol id="i-pause" viewBox="0 0 16 16"><rect x="4.6" y="3.6" width="2.4" height="8.8" rx="0.5"/><rect x="9" y="3.6" width="2.4" height="8.8" rx="0.5"/></symbol>
 </svg>
 
 <div class="log-app">
@@ -55,6 +57,20 @@
     <span class="log-search-count" id="searchCount"></span>
     <button class="icon-btn sm" id="searchPrev" title="上一个"><svg><use href="#i-chevron-up" /></svg></button>
     <button class="icon-btn sm" id="searchNext" title="下一个"><svg><use href="#i-chevron-down" /></svg></button>
+
+    <!-- 会话下拉：一次只看一个测试会话的日志。
+         选项文案「项目名 · #id · 开始时间」；项目名取不到时降级为「会话 #id」。
+         无会话时禁用并显示「无会话」占位。
+         宽度走内联样式而不是新造 CSS 类：styles/pages.css 不在本任务写作用域内，
+         而 .select 默认 width:100% 会把工具栏撑坏。 -->
+    <select class="select" id="logSession" aria-label="选择测试会话"
+            style="width:188px;flex:0 0 188px;height:26px;font-size:var(--fs-xs)"></select>
+
+    <!-- 暂停/继续：暂停后停止增量拉取与渲染，但内核仍在收集；
+         恢复时按当前会话 seq 一次补齐。图标与 title 随状态切换。 -->
+    <button class="icon-btn sm" id="btnPause" title="暂停输出" aria-label="暂停输出">
+      <svg id="btnPauseIcon"><use href="#i-pause" /></svg>
+    </button>
 
     <div class="segmented" id="logFilter" role="tablist">
       <button role="tab" data-filter="all" aria-selected="true">全部</button>

@@ -11,6 +11,13 @@ use crate::world;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
+/// `log.history` 的默认分页大小：对应「打开会话先拉最新一页」的交互。
+const DEFAULT_LOG_PAGE: u64 = 500;
+
+/// `log.history` 的单页上限。前端窗口本身是有界的（约 2000 行），
+/// 一次要超过这个量只会白占带宽与内存，所以在这里夹住。
+const MAX_LOG_PAGE: u64 = 2000;
+
 /// 把一次安装的自检结果并入游戏注册表。
 ///
 /// 返回 `true` 表示注册表内容真的变了（需要落盘），`false` 表示这次是空操作。
@@ -820,28 +827,90 @@ pub fn route(req: Request) -> AppResult<Value> {
             Ok(json!({ "removed": true }))
         }
 
-        // ── 日志 ──
+        // ── 日志（按会话分桶，前端一次只看一个会话） ──
+        "log.sessions" => {
+            // 只列真实会话，不含游离桶：「还没跑过测试时的启动期日志」不是一次会话，
+            // 混进下拉框只会让用户困惑；那种情况由 log.history 的默认解析兜住。
+            Ok(json!({ "sessions": crate::logbuf::session_list() }))
+        }
         "log.history" => {
-            let lines = crate::logbuf::history();
+            let session_id = req
+                .get("sessionId")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(crate::logbuf::resolve_default);
+            let offset = req.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+            // limit 上限 2000：前端窗口本身就是有界的，一次要更多只会白占带宽与内存；
+            // 默认 500 对应「打开会话先拉尾部一页」的交互。
+            let limit = req
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(DEFAULT_LOG_PAGE)
+                .clamp(1, MAX_LOG_PAGE) as usize;
+
+            let page = crate::logbuf::history(session_id, offset, limit);
+            if !page.session_known {
+                // 被 LRU 回收的会话必须给可读错误，不能伪装成「空会话」：
+                // 否则前端会把「会话已被回收」显示成「这次测试没有日志」。
+                return Err(AppError::not_found(
+                    "该会话的日志已被回收（只保留最近 8 个会话）",
+                )
+                .with_data(json!({ "sessionId": session_id, "reason": "session_reaped" })));
+            }
+
+            // hasMore：偏移之后还有没有行。前端据此决定滚到顶部时要不要再翻页，
+            // 避免「已经到最早一页还在反复请求」。
+            let has_more = offset + page.lines.len() < page.total;
             Ok(json!({
-                "lines": lines,
-                "latestSeq": crate::logbuf::latest_seq(),
-                "count": lines.len(),
+                "sessionId": session_id,
+                "lines": page.lines,
+                "latestSeq": page.latest_seq,
+                "total": page.total,
+                "offset": offset,
+                "limit": limit,
+                "hasMore": has_more,
             }))
         }
         "log.since" => {
+            let session_id = req
+                .get("sessionId")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(crate::logbuf::resolve_default);
             let seq = req.get("seq").and_then(Value::as_u64).unwrap_or(0);
-            let lines = crate::logbuf::since(seq);
+
+            let page = crate::logbuf::since(session_id, seq);
+            if !page.session_known {
+                return Err(AppError::not_found(
+                    "该会话的日志已被回收（只保留最近 8 个会话）",
+                )
+                .with_data(json!({ "sessionId": session_id, "reason": "session_reaped" })));
+            }
+
             Ok(json!({
-                "lines": lines,
-                "latestSeq": crate::logbuf::latest_seq(),
+                "sessionId": session_id,
+                "lines": page.lines,
+                "latestSeq": page.latest_seq,
             }))
         }
         "log.clear" => {
-            crate::logbuf::clear();
-            Ok(json!({ "cleared": true }))
+            // 无 sessionId 时清默认会话，而不是把所有会话一起清掉：
+            // 前端「清屏」按钮的语义就是清当前正在看的这一个。
+            let session_id = req
+                .get("sessionId")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(crate::logbuf::resolve_default);
+            crate::logbuf::clear(session_id);
+            Ok(json!({ "cleared": true, "sessionId": session_id }))
         }
-        "log.count" => Ok(json!({ "count": crate::logbuf::count() })),
+        "log.count" => {
+            let session_id = req
+                .get("sessionId")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(crate::logbuf::resolve_default);
+            Ok(json!({
+                "count": crate::logbuf::count(session_id),
+                "sessionId": session_id,
+            }))
+        }
 
         _ => Err(AppError::new(
             crate::error::ErrorKind::Unsupported,

@@ -18,6 +18,11 @@ pub struct Session {
     pub config_path: PathBuf,
     pub world_dir: PathBuf,
     pub started_at: String,
+    /// 本次会话在内核日志缓冲里对应的会话 id。
+    ///
+    /// 日志按会话分桶后，`stop()` / `reap()` 必须知道该结束哪个桶，
+    /// 否则「游戏已退出」这类收尾行会落到下一个会话或游离桶里。
+    pub log_session_id: u64,
     /// 日志服务器必须随会话存活，否则端口会被释放、游戏连不上
     pub log_server: LogServer,
     /// 启动器 RPC 端口。游戏靠它完成初始化，**失效会导致游戏崩溃**
@@ -156,7 +161,11 @@ pub fn reap() {
             // 热重载辅助包随会话回收：下次启动会按新配置重新生成，
             // 留着只会成为 `behavior_packs\` 下的陈旧残留。
             crate::hotreload::remove_aux_pack();
+            // 游戏自行退出也是会话结束：标记日志桶，让随后的收尾 system 行
+            // （「日志通道连接已断开」等）继续落在这次会话里，而不是飘到别处。
+            let log_session_id = session.log_session_id;
             *guard = None;
+            crate::logbuf::end_session(log_session_id);
         }
     }
 }
@@ -178,7 +187,9 @@ pub fn stop() -> AppResult<()> {
         return Err(AppError::conflict("当前没有正在运行的测试"));
     };
 
-    // 先关日志服务器，游戏会收到连接断开，通常能自行收尾
+    // 先关日志服务器，游戏会收到连接断开，通常能自行收尾。
+    // 这一步必须在 end_session 之前：关闭过程会 push「日志通道连接已断开」等
+    // 收尾 system 行，那些行理应属于本次会话（此时 active 仍是本会话）。
     session.log_server.shutdown();
 
     // 等待最多 3 秒让游戏自己退出，避免强杀导致存档损坏
@@ -204,6 +215,10 @@ pub fn stop() -> AppResult<()> {
 
     // 会话结束后辅助包就没用了；下次启动会重新生成
     crate::hotreload::remove_aux_pack();
+
+    // 最后才结束日志会话：此时进程已回收，不会再有管道日志进来，
+    // 且前面 shutdown/remove_aux_pack 产生的收尾行都已归入本会话。
+    crate::logbuf::end_session(session.log_session_id);
 
     Ok(())
 }
@@ -307,17 +322,37 @@ pub fn start(
         )));
     }
 
+    // 开一个日志会话桶，**必须在 logserver::start 之前**：
+    // 日志服务器一启动就会 push「日志通道已监听 …」这类 system 行，
+    // 先建桶才能让它们落进本次会话，而不是掉到上一个会话或游离桶里。
+    //
+    // 从这里到 `start()` 成功返回之间任何一步失败，都必须把桶收尾（见下面的
+    // `abort_log_session`）——否则会留下一个永远「进行中」的空会话，
+    // 前端下拉框里就会多一条点进去什么都没有的条目。
+    let log_session_id = crate::logbuf::begin_session(&req.project_id, &req.game_id);
+
     // 必须先起日志服务器（真正 bind 并保持监听），再启动游戏。
     // 否则游戏连不上 loggingPort，会在初始化收尾阶段直接退出。
-    let log_server = crate::logserver::start(log_port)
-        .map_err(|e| AppError::io(format!("日志端口不可用：{}", e)))?;
+    let mut log_server = match crate::logserver::start(log_port) {
+        Ok(server) => server,
+        Err(e) => {
+            crate::logbuf::end_session(log_session_id);
+            return Err(AppError::io(format!("日志端口不可用：{}", e)));
+        }
+    };
     let actual_log_port = log_server.port();
 
     // 启动器 RPC 端口同样必须先监听再启动游戏。
     // 游戏初始化阶段会连 misc.launcher_port，连不上会走进错误分支——
     // 实测表现是申请 359GB 内存触发断言崩溃。
-    let launcher_server = crate::launcher_server::start(launcher_port)
-        .map_err(|e| AppError::io(format!("启动器 RPC 端口不可用：{}", e)))?;
+    let mut launcher_server = match crate::launcher_server::start(launcher_port) {
+        Ok(server) => server,
+        Err(e) => {
+            log_server.shutdown();
+            crate::logbuf::end_session(log_session_id);
+            return Err(AppError::io(format!("启动器 RPC 端口不可用：{}", e)));
+        }
+    };
     let actual_launcher_port = launcher_server.port();
 
     // 皮肤必须是绝对路径：按 skin 标识解析游戏自带的 steve.png / alex.png。
@@ -361,7 +396,7 @@ pub fn start(
         });
     }
 
-    let prepared = launch::prepare(
+    let prepared = match launch::prepare(
         &req,
         &sources,
         &game_exe,
@@ -369,12 +404,30 @@ pub fn start(
         user_id,
         actual_launcher_port,
         actual_log_port,
-    )?;
+    ) {
+        Ok(prepared) => prepared,
+        Err(err) => {
+            // 准备失败时把刚建的两个服务器与日志桶一并收掉：
+            // 端口不释放会挡住下一次启动，日志桶不收会留下空会话
+            log_server.shutdown();
+            launcher_server.shutdown();
+            crate::logbuf::end_session(log_session_id);
+            return Err(err);
+        }
+    };
 
     let config_path = prepared.config_path;
     let world_dir = prepared.world_dir;
 
-    let child = launch::spawn_game(&game_exe, &config_path, actual_log_port, "127.0.0.1")?;
+    let child = match launch::spawn_game(&game_exe, &config_path, actual_log_port, "127.0.0.1") {
+        Ok(child) => child,
+        Err(err) => {
+            log_server.shutdown();
+            launcher_server.shutdown();
+            crate::logbuf::end_session(log_session_id);
+            return Err(err);
+        }
+    };
     let pid = child.id();
 
     // 配置文件**不能立刻删除**：游戏要到 `launchWorld` 阶段才读它，
@@ -417,6 +470,7 @@ pub fn start(
             config_path: config_path.clone(),
             world_dir: world_dir.clone(),
             started_at: crate::game::now_iso8601(),
+            log_session_id,
             log_server,
             launcher_server,
         });
