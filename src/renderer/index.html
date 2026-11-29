@@ -576,12 +576,15 @@
                   </div>
                   <div class="about-row">
                     <span class="about-key">控制台字体</span>
-                    <span class="about-val">JetBrains Mono</span>
+                    <span class="about-val">按优先顺序回退</span>
                   </div>
                 </div>
 
                 <div class="license-note">
-                  JetBrains Mono 以 SIL Open Font License 1.1 授权随本软件分发，许可全文随安装包提供。
+                  MCDevStudio 不随软件分发字体文件。控制台依次尝试系统已安装的
+                  JetBrains Mono、Cascadia Mono、Cascadia Code、Consolas，
+                  取第一个可用者，最终回退 monospace。
+                  其中 JetBrains Mono 与 Cascadia 系列均为 SIL Open Font License 1.1。
                 </div>
               </div>
 

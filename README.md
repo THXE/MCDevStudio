@@ -434,4 +434,6 @@ python tools\build-icons.py --source "D:\path\to\icon.png"
 
 ISC
 
-JetBrains Mono 字体以 SIL Open Font License 1.1 授权随软件分发。
+**字体不随软件分发。** 控制台按 `JetBrains Mono → Cascadia Mono → Cascadia Code → Consolas → monospace`
+的顺序逐级回退，取系统已安装的第一个可用字体；仓库与安装包均不含字体文件。
+前两者在用户机器上若存在，各自受 SIL Open Font License 1.1 约束，与本项目许可相互独立。

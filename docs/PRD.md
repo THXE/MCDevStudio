@@ -98,7 +98,7 @@ MCDevStudio 是一款专为《我的世界》网易版开发者打造的轻量�
 | 渲染引擎 | 下拉框 | 可选：OpenGL、RenderDragon | - |
 | 皮肤 | 下拉框 | 可选：史蒂夫、艾利克斯 | - |
 
-在启动测试后会创建一个子窗口用于显示日志、高亮显示内容使用JetBrains Mono做为控制台字体并且支持搜索、跳转等功能
+在启动测试后会创建一个子窗口用于显示日志、高亮显示内容，控制台按等宽字体优先级回退（JetBrains Mono → Cascadia Mono → Cascadia Code → Consolas → monospace，字体不随软件分发）并且支持搜索、跳转等功能
 
 #### 新建世界Modal
 

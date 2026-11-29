@@ -99,6 +99,8 @@
   /* —— 字体 —— */
   --font-ui: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI",
     "Microsoft YaHei", system-ui, sans-serif;
+  /* 等宽字体不随软件分发：只按名字挑系统已装的第一个。
+     JetBrains Mono 与 Cascadia 系列同属 OFL 1.1，用与不用纯看用户机器装没装。 */
   --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "Courier New",
     monospace;
 }
