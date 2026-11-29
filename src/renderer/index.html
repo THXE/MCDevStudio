@@ -615,16 +615,15 @@
 <div class="ctxmenu" id="ctxmenu" hidden>
   <button class="ctx-item" data-act="config"><svg><use href="#i-sliders" /></svg>配置</button>
   <button class="ctx-item" data-act="folder"><svg><use href="#i-folder" /></svg>打开目录</button>
-  <!-- 下面三项是诚实禁用：点了不做任何事，靠 data-tip 说明原因。
+  <!-- 通过 VSCode 打开：走主进程 shell.openCode（拉起 code 命令），真实可用。
+       失败原因（如未装 VS Code / 不在 PATH）由主进程给出可读文案，界面原样提示。 -->
+  <button class="ctx-item" data-act="vscode"><svg><use href="#i-code" /></svg>通过 VSCode 打开</button>
+  <!-- 本菜单只剩「导出」一项是诚实禁用：点了不做任何事，靠 data-tip 说明原因。
        禁用样式**不能**用 pointer-events:none——那样连 mouseover 都收不到，
        tooltip 就永远不弹，等于「点了没反应也没解释」。改为降透明度 +
        默认光标，并在点击处理器里拦截。 -->
-  <button class="ctx-item" data-act="vscode" aria-disabled="true"
-          data-tip="用 VSCode 打开规划中，当前请用「打开目录」"><svg><use href="#i-code" /></svg>通过 VSCode 打开</button>
   <button class="ctx-item" data-act="export" aria-disabled="true"
           data-tip="项目导出规划中，暂未实现"><svg><use href="#i-export" /></svg>导出</button>
-  <button class="ctx-item" data-act="copy" aria-disabled="true"
-          data-tip="复制项目规划中，暂未实现"><svg><use href="#i-copy" /></svg>复制</button>
   <div class="ctx-sep"></div>
   <button class="ctx-item" data-act="pin"><svg><use href="#i-pin" /></svg><span class="ctx-label">置顶</span></button>
   <button class="ctx-item" data-act="remove"><svg><use href="#i-minus" /></svg>移除</button>

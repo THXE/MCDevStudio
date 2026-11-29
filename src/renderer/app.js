@@ -1749,10 +1749,33 @@ function initProjectMenu() {
           if (!ok) toast('无法打开该目录', 'error');
         });
         break;
-      // vscode / export / copy 三项没有真实内核能力，已在 index.html 标为
-      // aria-disabled 并带 data-tip；上面的拦截保证它们走不到这里。
-      // 早先的 toast 只报了个「正在导出 X」的假进度，用户等待后什么也没发生，
-      // 属于假实现，已整段删除而不是改成更含糊的文案。
+      case 'vscode':
+        // 拉起 VS Code 需要执行 code 命令，shell.openPath 只能「用默认程序打开路径」
+        // （对目录就是资源管理器），所以走主进程专门的 shell.openCode 通道。
+        // 失败文案由主进程给出（未安装 / 不在 PATH 等），这里原样展示，不自己编原因。
+        //
+        // 先判断方法是否存在：preload 由主进程侧单独交付，界面可能先于它更新。
+        // 少了这一步，用户点到的会是「openCode is not a function」这种英文栈信息，
+        // 既看不懂也帮不上忙；转成中文可自助的说明才符合「诚实可用」的要求。
+        if (typeof window.mcdev?.shell?.openCode !== 'function') {
+          toast('当前版本尚不支持用 VS Code 打开，请更新后重试', 'error');
+          break;
+        }
+        try {
+          await window.mcdev.shell.openCode({ projectDir: project.path });
+          toast(`已在 VS Code 中打开「${project.displayName}」`);
+        } catch (error) {
+          // 必须过 humanError()：主进程抛出的中文文案会被 Electron 包成
+          // "Error invoking remote method 'shell:open-code': Error: 未找到 VS Code…"，
+          // 原样透传就把英文通道名甩给用户了。humanError 专门剥这两层前缀，
+          // 保留真正可读的中文原因（见文件顶部该函数注释）。
+          toast(humanError(error), 'error');
+        }
+        break;
+      // 'export' 是唯一仍禁用的项：index.html 里标了 aria-disabled + data-tip，
+      // 上面的拦截保证它走不到这里。早先的 toast 只报了个「正在导出 X」的假进度，
+      // 用户等待后什么也没发生，属于假实现，已整段删除而不是改成更含糊的文案。
+      // 'copy'（复制项目）已从菜单彻底移除，见下方历史说明。
       case 'pin':
         try {
           const next = !project.pinned;
@@ -1827,10 +1850,12 @@ function initProjectMenu() {
   });
 }
 
-/* 这里曾有 duplicateProject()：它伪造 id、用 `${path}-copy` 拼出一个并不存在的目录，
-   只往内存数组里塞一条记录，磁盘上什么都没发生。用户以为复制成功了，重启后副本消失。
-   真实现需要内核新增 project.duplicate 并重写两个 manifest 的 UUID（否则同一份包
-   会被游戏视为重复挂载），成本与风险都不小，本轮不做，菜单项改为诚实禁用。 */
+/* 「复制项目」已从右键菜单彻底移除，连同曾经存在的 duplicateProject()。
+   删掉它的原因：那个函数是纯前端假象——伪造 id、用 `${path}-copy` 拼出一个
+   并不存在的目录，只往内存数组里塞一条记录，磁盘上什么都没发生。用户以为
+   复制成功了，重启后副本消失。真实现需要内核新增 project.duplicate 并重写
+   两个 manifest 的 UUID（否则同一份包会被游戏视为重复挂载），成本与风险都
+   不小，故不做；与其留一个骗人的入口，不如整项拿掉。 */
 
 /* ============================================================
    游戏页
