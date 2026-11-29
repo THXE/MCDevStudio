@@ -179,9 +179,18 @@ pub fn new_level_id() -> String {
 
 /// 导出世界：把存档目录复制到目标 zip 之外的纯目录（不引压缩依赖）
 pub fn export_world(level_id: &str, target_dir: &Path) -> AppResult<PathBuf> {
+    // level_id 会拼进目标文件名，穿越字符必须在触盘前拦下
     validate_level_id(level_id)?;
+    let worlds_root = config::minecraft_worlds_dir()?;
+    export_world_from(&worlds_root, level_id, target_dir)
+}
 
-    let source = config::minecraft_worlds_dir()?.join(level_id);
+/// 导出的主体：存档根目录由调用方给定。
+///
+/// 拆出这一层只为了可测——`export_world` 的存档根固定在 `%APPDATA%` 下，
+/// 测试没法在那里造数据。`level_id` 必须已通过 `validate_level_id`。
+fn export_world_from(worlds_root: &Path, level_id: &str, target_dir: &Path) -> AppResult<PathBuf> {
+    let source = worlds_root.join(level_id);
     if !source.is_dir() {
         return Err(AppError::not_found("存档目录不存在"));
     }
@@ -189,7 +198,10 @@ pub fn export_world(level_id: &str, target_dir: &Path) -> AppResult<PathBuf> {
     config::ensure_dir(target_dir)?;
     let target = target_dir.join(format!("{}.mcworld", level_id));
     if target.exists() {
-        fs::remove_file(&target)?;
+        // 导出物是**目录**（见本函数 doc），所以覆盖时也必须按目录删。
+        // 早先这里用 remove_file：目标已存在时必然失败，等于「导出过一次就
+        // 再也不能导出同一存档」，只能靠用户手动去删。
+        fs::remove_dir_all(&target)?;
     }
 
     copy_dir_recursive(&source, &target)?;
@@ -209,4 +221,109 @@ fn copy_dir_recursive(source: &Path, target: &Path) -> AppResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 每个用例独占一个临时目录，开始前清掉上次残留（Windows 上删失败可能来自
+    /// 上一轮未释放的句柄，所以清理失败不当作测试失败）
+    fn temp_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("mcdev_world_{}", tag));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 造一个合法的存档目录：level.dat 必须大于 8 字节（见 is_valid_world）
+    fn write_world(dir: &Path) {
+        fs::create_dir_all(dir.join("db")).unwrap();
+        fs::write(dir.join("level.dat"), b"leveldat-bytes").unwrap();
+        fs::write(dir.join("db").join("000001.ldb"), b"db-bytes").unwrap();
+        fs::write(dir.join("levelname.txt"), "测试世界").unwrap();
+    }
+
+    /// 目标不存在 → 导出成功，产出一个内容完整的新目录
+    #[test]
+    fn export_creates_missing_target() {
+        let root = temp_root("export_new");
+        let worlds = root.join("worlds");
+        write_world(&worlds.join("mcdev_test_a"));
+        let target_dir = root.join("out");
+
+        let target = export_world_from(&worlds, "mcdev_test_a", &target_dir).unwrap();
+
+        assert_eq!(target, target_dir.join("mcdev_test_a.mcworld"));
+        assert!(target.is_dir());
+        assert_eq!(
+            fs::read(target.join("level.dat")).unwrap(),
+            b"leveldat-bytes"
+        );
+        assert!(target.join("db").join("000001.ldb").is_file());
+        assert_eq!(
+            fs::read_to_string(target.join("levelname.txt")).unwrap(),
+            "测试世界"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 回归点：目标已存在同名**目录**时必须能覆盖。
+    /// 旧实现用 remove_file 删目录，必然失败——导出过一次就再也导不出来。
+    #[test]
+    fn export_overwrites_existing_target_directory() {
+        let root = temp_root("export_overwrite");
+        let worlds = root.join("worlds");
+        write_world(&worlds.join("mcdev_test_b"));
+
+        // 预置「上一次导出」留下的旧目录，里面还有应被清掉的旧文件
+        let target = root.join("out").join("mcdev_test_b.mcworld");
+        fs::create_dir_all(target.join("db")).unwrap();
+        fs::write(target.join("level.dat"), b"old-and-long-enough").unwrap();
+        fs::write(target.join("stale.ldb"), b"stale").unwrap();
+
+        let target = export_world_from(&worlds, "mcdev_test_b", &root.join("out")).unwrap();
+
+        assert_eq!(
+            fs::read(target.join("level.dat")).unwrap(),
+            b"leveldat-bytes",
+            "覆盖后必须是新内容"
+        );
+        assert!(
+            !target.join("stale.ldb").exists(),
+            "旧目录里的残留文件必须被清掉，否则导出结果是两次的混合体"
+        );
+        assert!(target.join("db").join("000001.ldb").is_file());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 存档不存在时给出明确错误，且不能留下空的目标目录
+    #[test]
+    fn export_reports_missing_source() {
+        let root = temp_root("export_missing");
+        let worlds = root.join("worlds");
+        fs::create_dir_all(&worlds).unwrap();
+        let target_dir = root.join("out");
+
+        let err = export_world_from(&worlds, "mcdev_test_c", &target_dir).unwrap_err();
+        assert!(err.message.contains("存档目录不存在"), "实际：{}", err.message);
+        assert!(!target_dir.join("mcdev_test_c.mcworld").exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// level_id 是拼进文件名的外部输入，穿越字符必须在触盘前被拒
+    #[test]
+    fn validate_level_id_rejects_traversal() {
+        for bad in ["", "..", "../x", "a/b", "a\\b", "a b", "中文"] {
+            assert!(
+                validate_level_id(bad).is_err(),
+                "levelId {:?} 应被拒绝",
+                bad
+            );
+        }
+        assert!(validate_level_id("mcdev_test_0123456789abcdef").is_ok());
+    }
 }

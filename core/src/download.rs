@@ -580,8 +580,8 @@ fn commit_inner(
     let metadata = build_metadata(version, meta);
     config::write_json_atomic(&game_root.join(MARKER_NAME), &metadata)?;
 
-    // 4. 同卷 rename 原子提交
-    fs::rename(&game_root, &target).map_err(|err| {
+    // 4. 提交：优先同卷 rename（原子），跨卷才降级为复制
+    move_game_root(&game_root, &target).map_err(|err| {
         AppError::io(format!(
             "提交游戏目录失败（{}）：{} → {}",
             err,
@@ -594,6 +594,60 @@ fn commit_inner(
         path: target.to_string_lossy().to_string(),
         file_count: patch.len(),
     })
+}
+
+/// rename 是否因跨卷失败。
+///
+/// Windows 上 `MoveFileEx` 跨卷返回 `ERROR_NOT_SAME_DEVICE`(17)，Rust 标准库目前
+/// 在 Windows 上不会把它映射成 `ErrorKind::CrossesDevices`（稳定版的该 kind 判断
+/// 主要在 Unix 上），所以这里既看 kind 也看 raw_os_error，两边都不漏。
+fn is_cross_device(err: &std::io::Error) -> bool {
+    if err.kind() == std::io::ErrorKind::CrossesDevices {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        if err.raw_os_error() == Some(17) {
+            return true;
+        }
+    }
+    false
+}
+
+/// 把游戏根目录落到目标位置：同卷走 rename，跨卷降级为「复制 + 删源」。
+///
+/// **降级路径不是原子操作**：复制到一半断电/崩溃会留下半个版本目录，下次安装会
+/// 被 `commit_inner` 的「半残留目录」守卫拦下，需要用户手动移走。首选仍是同卷：
+/// 真实链路里主进程把暂存区建在 `versionsRoot` 下（installer.js），与目标同卷，
+/// 走到 rename 这条路径。跨卷只可能是调用方直接调内核且 stage 在别的盘——
+/// 与其硬失败让用户无从下手，不如给出可用但非原子的回落。
+fn move_game_root(game_root: &Path, target: &Path) -> std::io::Result<()> {
+    match fs::rename(game_root, target) {
+        Ok(()) => Ok(()),
+        Err(err) if is_cross_device(&err) => {
+            copy_dir_recursive_inner(game_root, target)?;
+            // 复制成功后删源；删失败不算致命，暂存区残留会被下次 commit 的清理覆盖
+            let _ = fs::remove_dir_all(game_root);
+            Ok(())
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// 递归复制目录（跨卷回落用；本模块不引 walkdir，逻辑足够短就自己写）
+fn copy_dir_recursive_inner(source: &Path, target: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(target)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let to = target.join(entry.file_name());
+        let meta = entry.metadata()?;
+        if meta.is_dir() {
+            copy_dir_recursive_inner(&entry.path(), &to)?;
+        } else {
+            fs::copy(entry.path(), &to)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -939,5 +993,45 @@ mod tests {
         let err = commit(&stage, "../escape", &install_root, None, &patch).unwrap_err();
         assert!(err.message.contains("版本号"), "实际：{}", err.message);
         let _ = fs::remove_dir_all(&install_root);
+    }
+
+    /* ── 跨卷降级（审查 B2 硬化） ── */
+
+    /// 跨卷判定的依据：Windows 的 ERROR_NOT_SAME_DEVICE(17)。
+    ///
+    /// 真跨卷要两块盘，单测里构造不出来，所以只锁住「错误码识别」这一环——
+    /// 它正是回落逻辑的唯一开关，判错就会要么硬失败、要么把普通错误当跨卷吞掉。
+    #[test]
+    fn cross_device_error_is_recognized() {
+        #[cfg(windows)]
+        {
+            let err = std::io::Error::from_raw_os_error(17);
+            assert!(is_cross_device(&err), "os error 17 必须被识别为跨卷");
+        }
+        // 普通 IO 错误不能被误判成跨卷，否则真正的失败会被静默降级
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(!is_cross_device(&denied));
+        let not_found = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert!(!is_cross_device(&not_found));
+    }
+
+    /// 非跨卷时必须仍然走 rename：源目录改名后原路径消失、目标内容完整。
+    /// 这是既有行为，跨卷回落不能把它改坏。
+    #[test]
+    fn move_game_root_uses_rename_on_same_volume() {
+        let root = temp_stage("move_same_vol");
+        let source = root.join("build_inner");
+        fs::create_dir_all(source.join("data")).unwrap();
+        fs::write(source.join(EXE_NAME), b"exe-bytes").unwrap();
+        fs::write(source.join("data").join("a.dll"), b"dll-bytes").unwrap();
+        let target = root.join("3.10.0.9");
+
+        move_game_root(&source, &target).unwrap();
+
+        assert!(target.is_dir());
+        assert!(target.join(EXE_NAME).is_file());
+        assert!(target.join("data").join("a.dll").is_file());
+        assert!(!source.exists(), "rename 成功后源目录不该还在");
+        let _ = fs::remove_dir_all(&root);
     }
 }

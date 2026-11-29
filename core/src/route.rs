@@ -11,6 +11,82 @@ use crate::world;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
+/// 把一次安装的自检结果并入游戏注册表。
+///
+/// 返回 `true` 表示注册表内容真的变了（需要落盘），`false` 表示这次是空操作。
+///
+/// **同 id 必须更新而不是跳过**：同一版本可能换了安装路径——比如先装在
+/// `gamesA`、目录被外部删掉后状态变 `broken`，用户又重新装到 `gamesB`。
+/// 若只判断「id 在表里」就返回，`game.list` 会永远显示那条指向旧坏路径的记录，
+/// 用户看到「安装完成」却用不了，且没有任何自愈途径。
+/// 覆盖时要**保留 `addedAt`**：那是首次登记时间，反映的是「这个版本什么时候
+/// 第一次进列表」，不该被重复安装改写。
+///
+/// 抽成纯数据函数是为了可单测：真正落盘那层依赖 `LOCALAPPDATA`，单测环境不好隔离。
+fn upsert_installed_game(registry: &mut game::GameRegistry, inspected: game::GameVersion) -> bool {
+    let id = inspected.id.clone();
+
+    if let Some(existing) = registry.games.iter_mut().find(|g| g.id == id) {
+        // 路径与状态都没变时不写盘：重试安装是常见路径，没必要每次重写注册表
+        let unchanged = existing.path.eq_ignore_ascii_case(&inspected.path)
+            && existing.status == inspected.status
+            && existing.client_type == inspected.client_type
+            && existing.engines == inspected.engines
+            && existing.file_count == inspected.file_count;
+        if unchanged {
+            return false;
+        }
+
+        let added_at = std::mem::take(&mut existing.added_at);
+        *existing = inspected;
+        existing.added_at = added_at;
+        return true;
+    }
+
+    registry.games.push(inspected);
+    true
+}
+
+/// 把刚装好的版本登记进游戏列表（P0-1）。
+///
+/// 返回是否登记成功。**失败不抛错**：此时 `download.commit` 已经把游戏写到盘上，
+/// 让整个安装回报失败会把人引向「重下」，而实际只差一次手动 `game.import`。
+/// 因此这里尽力而为，失败只体现在返回值的 `registered: false`。
+fn register_installed_game(path: &str) -> bool {
+    let dir = PathBuf::from(path);
+
+    // 记录一律由 inspect_dir 生成，不手搓字段：status / clientType / fileCount
+    // 的判定口径只应有 game.rs 一处，抄一份必然随着那边改动而漂移。
+    let Ok(inspected) = game::inspect_dir(&dir) else {
+        return false;
+    };
+
+    let Ok(mut registry) = game::load_registry() else {
+        return false;
+    };
+    // 与 game.import 同口径：只有列表原本为空时才顺带设默认版本
+    let first_game = registry.games.is_empty();
+    let new_id = inspected.id.clone();
+    let changed = upsert_installed_game(&mut registry, inspected);
+
+    // 无变化说明这条记录本来就指向刚装好的目录，落盘是多余写
+    if changed && game::save_registry(&registry).is_err() {
+        return false;
+    }
+
+    if first_game {
+        // 默认版本属于首启便利，写失败只少一次顺带设置（用户可手动设默认），
+        // 不能因此把「已入库」的安装结果改判成失败。
+        if let Ok(mut cfg) = config::load_config() {
+            if cfg.default_game_id.is_none() {
+                cfg.default_game_id = Some(new_id);
+                let _ = config::save_config(&cfg);
+            }
+        }
+    }
+    true
+}
+
 /// 取绝对路径字符串；路径函数失败时向上抛错，不静默返回空串
 fn path_string(path: AppResult<PathBuf>, what: &str) -> AppResult<Value> {
     let path = path?;
@@ -79,7 +155,11 @@ pub fn route(req: Request) -> AppResult<Value> {
         "game.list" => {
             let mut registry = game::load_registry()?;
             let cfg = config::load_config()?;
-            game::refresh_all(&mut registry)?;
+            // 设置页关掉「自动检查版本」时应立刻生效：这里只刷新内存状态，
+            // 既不写盘也不改注册表，关掉开关就是纯读。
+            if cfg.auto_check_games {
+                game::refresh_all(&mut registry)?;
+            }
             for item in registry.games.iter_mut() {
                 item.default = cfg.default_game_id.as_deref() == Some(item.id.as_str());
             }
@@ -122,18 +202,76 @@ pub fn route(req: Request) -> AppResult<Value> {
         }
         "game.remove" => {
             let id = req.str_param("id")?;
+            // force 是唯一的外部输入（前端勾选「仍要移除」后置 true）；其余数据都来自注册表
+            let force = req.get("force").and_then(Value::as_bool).unwrap_or(false);
+
             let mut registry = game::load_registry()?;
             let before = registry.games.len();
             registry.games.retain(|g| g.id != id);
             if registry.games.len() == before {
                 return Err(AppError::not_found("该游戏版本未在列表中"));
             }
+
+            // 删版本前先确认谁在用：项目对版本的绑定是用户数据，静默清掉等于
+            // 让项目下次启动换一个游戏版本，且没有任何提示。
+            let mut projects = project::load_registry()?;
+            let project_names: Vec<String> = projects
+                .projects
+                .iter()
+                .filter(|p| p.game_id.as_deref() == Some(id.as_str()))
+                .map(|p| p.display_name.clone())
+                .collect();
+            if !project_names.is_empty() && !force {
+                return Err(AppError::conflict(format!(
+                    "该版本正被以下项目引用：{}。继续移除将清除这些项目的版本绑定。",
+                    project_names.join("、")
+                ))
+                .with_data(json!({ "projects": project_names })));
+            }
+
+            // 顺序：先移除版本条目 → 再清项目/世界引用 → 最后改默认版本。
+            // 最坏情况只会在中途崩溃时留下「引用指向已删版本」，前端对未知
+            // 版本 id 已能降级；反过来先清引用再删版本，崩溃则会留下一个
+            // 仍被引用却已消失的版本，用户无从发现。
             game::save_registry(&registry)?;
 
-            // 默认版本被移除时顺延到第一个可用项
+            if !project_names.is_empty() {
+                let now = game::now_iso8601();
+                for item in projects.projects.iter_mut() {
+                    if item.game_id.as_deref() == Some(id.as_str()) {
+                        item.game_id = None;
+                        item.updated_at = now.clone();
+                    }
+                }
+                project::save_registry(&projects)?;
+            }
+
+            // 世界绑定也要跟着失效，但**只清字段不删存档**：世界本身是用户的
+            // 游戏数据，与版本无关，只是「用哪个版本跑」这个绑定没了。
+            {
+                let mut worlds = world::load_registry()?;
+                let mut touched = false;
+                for item in worlds.worlds.iter_mut() {
+                    if item.game_id.as_deref() == Some(id.as_str()) {
+                        item.game_id = None;
+                        touched = true;
+                    }
+                }
+                if touched {
+                    world::save_registry(&worlds)?;
+                }
+            }
+
+            // 默认版本被移除时顺延：只认状态为 ok 的版本（缺 exe / 目录已坏
+            // 的版本设成默认只会让「开始测试」一按就报错），一个都没有就留空。
+            // 无论哪种都不能把已删除的 id 继续当默认。
             let mut cfg = config::load_config()?;
             if cfg.default_game_id.as_deref() == Some(id.as_str()) {
-                cfg.default_game_id = registry.games.first().map(|g| g.id.clone());
+                cfg.default_game_id = registry
+                    .games
+                    .iter()
+                    .find(|g| g.status == "ok")
+                    .map(|g| g.id.clone());
                 config::save_config(&cfg)?;
             }
             Ok(json!({ "removed": id }))
@@ -430,6 +568,14 @@ pub fn route(req: Request) -> AppResult<Value> {
             Ok(json!({ "removed": level_id }))
         }
         "world.newLevelId" => Ok(json!({ "levelId": world::new_level_id() })),
+        "world.export" => {
+            // 导出把整个存档目录复制到用户指定位置，targetDir 是外部路径，
+            // 只能是目录：文件名由 levelId 决定，避免同名存档互相覆盖到意外位置。
+            let level_id = req.str_param("levelId")?;
+            let target_dir = PathBuf::from(req.str_param("targetDir")?);
+            let target = world::export_world(&level_id, &target_dir)?;
+            Ok(json!({ "path": target.to_string_lossy().to_string() }))
+        }
 
         // ── 登录态（凭据加解密在主进程，内核只做落盘） ──
         "auth.session.get" => crate::auth::session_state(),
@@ -478,7 +624,16 @@ pub fn route(req: Request) -> AppResult<Value> {
                 meta.as_ref(),
                 &patch_text,
             )?;
-            Ok(serde_json::to_value(report)?)
+
+            // 装完立刻登记，用户才不用再去「手动导入」一遍。commit 成功即磁盘
+            // 已就位，登记失败只报 registered:false，不能否定安装结果。
+            let registered = register_installed_game(&report.path);
+
+            let mut value = serde_json::to_value(&report)?;
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("registered".to_string(), json!(registered));
+            }
+            Ok(value)
         }
 
         // ── 测试 ──
@@ -534,6 +689,21 @@ pub fn route(req: Request) -> AppResult<Value> {
 
             // 登录 token 与 user_id 先读配置；未登录时用占位值保证可启动本地测试
             let (token, user_id) = crate::auth::session_credentials(&cfg);
+
+            // 把「本次用的是谁的凭据」写进日志缓冲，测试日志窗里能直接看到。
+            // 没有这条日志，就没法从行为上区分「真登录态生效」和「静默回退占位」——
+            // 而下游 cppconfig 并不消费 token（见 session_credentials 注释），
+            // 日志是当前唯一可观测的信号。只写昵称/邮箱，绝不写 token/cookie。
+            match crate::auth::credential_source_state() {
+                crate::auth::CredentialSource::Account => {
+                    let label =
+                        crate::auth::current_user_label().unwrap_or_else(|| "未知账号".to_string());
+                    crate::logbuf::push("system", &format!("登录态：已使用账号 {} 的凭据", label));
+                }
+                crate::auth::CredentialSource::Placeholder => {
+                    crate::logbuf::push("system", "登录态：未登录，测试使用本地占位凭据");
+                }
+            }
 
             // 两个服务各占一个端口；session 内部会真正 bind 并返回实际端口
             let log_port = session::pick_free_port();
@@ -630,5 +800,86 @@ pub fn route(req: Request) -> AppResult<Value> {
             crate::error::ErrorKind::Unsupported,
             format!("未实现的方法：{}", req.method),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 造一条与 `game::inspect_dir` 输出同形状的记录，避免测试依赖真实游戏目录
+    fn fake_game(id: &str, path: &str, status: &str, file_count: u32) -> game::GameVersion {
+        game::GameVersion {
+            id: id.to_string(),
+            version: id.to_string(),
+            path: path.to_string(),
+            client_type: "opengl".to_string(),
+            engines: vec!["opengl".to_string()],
+            status: status.to_string(),
+            added_at: "2026-01-01T00:00:00Z".to_string(),
+            default: false,
+            file_count,
+        }
+    }
+
+    /// 回归点（审查 B3）：同版本换了安装路径时必须更新条目。
+    ///
+    /// 旧实现只要 `id` 在表里就直接返回，于是「旧目录被删成 broken → 重装到新路径」
+    /// 会永远显示旧坏路径，用户看到安装完成却用不了。
+    #[test]
+    fn upsert_replaces_path_for_same_id_and_keeps_added_at() {
+        let mut registry = game::GameRegistry::default();
+        registry
+            .games
+            .push(fake_game("3.10.0.1", "D:/gamesA/3.10.0.1", "ok", 10));
+        // 模拟「旧目录被外部删掉」后 list 刷新出的 broken 记录
+        registry.games[0].status = "broken".to_string();
+        let original_added_at = registry.games[0].added_at.clone();
+
+        let fresh = fake_game("3.10.0.1", "D:/gamesB/3.10.0.1", "ok", 42);
+        let changed = upsert_installed_game(&mut registry, fresh);
+
+        assert!(changed, "路径/状态变了必须落盘");
+        assert_eq!(registry.games.len(), 1, "同版本不能重复入列");
+        assert_eq!(registry.games[0].path, "D:/gamesB/3.10.0.1");
+        assert_eq!(registry.games[0].status, "ok");
+        assert_eq!(registry.games[0].file_count, 42);
+        assert_eq!(
+            registry.games[0].added_at, original_added_at,
+            "addedAt 是首次登记时间，不能被重复安装改写"
+        );
+    }
+
+    /// 重复安装到同一路径且状态不变时是空操作，不值得重写注册表
+    #[test]
+    fn upsert_is_noop_when_nothing_changed() {
+        let mut registry = game::GameRegistry::default();
+        registry
+            .games
+            .push(fake_game("3.10.0.2", "D:/games/3.10.0.2", "ok", 5));
+
+        let same = fake_game("3.10.0.2", "D:/games/3.10.0.2", "ok", 5);
+        assert!(!upsert_installed_game(&mut registry, same));
+
+        // 路径大小写不同在 Windows 上是同一个目录，不该被当成变化
+        let cased = fake_game("3.10.0.2", "d:/GAMES/3.10.0.2", "ok", 5);
+        assert!(!upsert_installed_game(&mut registry, cased));
+        assert_eq!(registry.games.len(), 1);
+    }
+
+    /// 新版本正常追加，不影响已有条目
+    #[test]
+    fn upsert_appends_new_version() {
+        let mut registry = game::GameRegistry::default();
+        registry
+            .games
+            .push(fake_game("1.0.0.1", "D:/games/1.0.0.1", "ok", 1));
+
+        let added = fake_game("2.0.0.1", "D:/games/2.0.0.1", "ok", 2);
+        assert!(upsert_installed_game(&mut registry, added));
+
+        assert_eq!(registry.games.len(), 2);
+        assert_eq!(registry.games[0].id, "1.0.0.1");
+        assert_eq!(registry.games[1].id, "2.0.0.1");
     }
 }
