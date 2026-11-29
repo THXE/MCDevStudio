@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "MCDevStudio is a lightweight tool built specifically for Minecraft NetEase Edition developers.",
   "author": "tianhe",
-  "license": "ISC",
+  "license": "MIT",
   "type": "commonjs",
   "main": "main.js",
   "scripts": {

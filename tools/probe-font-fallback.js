@@ -53,6 +53,11 @@
     bodyText.includes(s)
   );
 
+  // 5.1 许可声明是否已在界面可见（MIT）
+  out.licenseRow = rows.find((row) => row.key === '许可') || null;
+  out.showsMit = /MIT/.test(bodyText);
+  out.showsOldIsc = /\bISC\b/.test(bodyText);
+
   // 6. 控制台元素上实际生效的等宽字体（Chromium 会解析出真实可用者）
   const consoleEl = document.querySelector('.console, .log-area, .console-area');
   out.consoleFontFamily = consoleEl ? getComputedStyle(consoleEl).fontFamily : null;

@@ -1,5 +1,7 @@
 # MCDevStudio
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 《我的世界》网易版的**开发者测试工具**。轻量、可控、可预期——用 Electron + Rust 重做官方 MCStudio 最常用的那部分。
 
 ---
@@ -195,6 +197,7 @@ MCDevStudio/
 ├── main.js                 Electron 主进程入口
 ├── preload.js              contextBridge 暴露
 ├── package.json
+├── LICENSE                 MIT 许可全文
 │
 ├── assets/                 应用图标（多尺度位图）
 │   ├── icon.ico            16/24/32/48/64/128/256，窗口与任务栏
@@ -432,7 +435,7 @@ python tools\build-icons.py --source "D:\path\to\icon.png"
 
 ## 许可
 
-ISC
+[MIT](LICENSE) © 2026 THXE
 
 **字体不随软件分发。** 控制台按 `JetBrains Mono → Cascadia Mono → Cascadia Code → Consolas → monospace`
 的顺序逐级回退，取系统已安装的第一个可用字体；仓库与安装包均不含字体文件。
