@@ -46,7 +46,15 @@ contextBridge.exposeInMainWorld('mcdev', {
   },
   shell: {
     openPath: (target) => ipcRenderer.invoke('shell:open-path', target),
-    openExternal: (url) => ipcRenderer.invoke('shell:open-external', url)
+    openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
+    /**
+     * 用 VS Code 打开项目目录。
+     * 主进程先试 PATH 里的 code，失败再查注册表找安装位置；
+     * 都失败时 reject，message 可直接展示给用户。
+     * @param {{ projectDir: string }} payload
+     * @returns {Promise<{ ok: true }>}
+     */
+    openCode: (payload) => ipcRenderer.invoke('shell:open-code', payload)
   },
   /**
    * 文本落盘。渲染进程没有 fs，写文件只能经主进程；
