@@ -35,11 +35,27 @@ contextBridge.exposeInMainWorld('mcdev', {
     }
   },
   dialog: {
-    selectDirectory: (options) => ipcRenderer.invoke('dialog:select-directory', options)
+    selectDirectory: (options) => ipcRenderer.invoke('dialog:select-directory', options),
+    /**
+     * 保存文件对话框：只弹框让用户选落点，返回绝对路径或 null（取消）。
+     * @param {{ title?: string, defaultName?: string, filters?: Array<{name: string, extensions: string[]}> }} [options]
+     *   例：{ defaultName: 'mcdev-log-2026-11-29.txt', filters: [{ name: '文本文件', extensions: ['txt'] }] }
+     * @returns {Promise<string|null>}
+     */
+    saveFile: (options) => ipcRenderer.invoke('dialog:save-file', options)
   },
   shell: {
     openPath: (target) => ipcRenderer.invoke('shell:open-path', target),
     openExternal: (url) => ipcRenderer.invoke('shell:open-external', url)
+  },
+  /**
+   * 文本落盘。渲染进程没有 fs，写文件只能经主进程；
+   * path 一般来自 dialog.saveFile() 的返回值。
+   * @param {{ path: string, content: string }} payload
+   * @returns {Promise<{ ok: true, path: string, bytes: number }>}
+   */
+  file: {
+    writeText: (payload) => ipcRenderer.invoke('file:write-text', payload)
   },
   log: {
     /**

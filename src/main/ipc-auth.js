@@ -165,6 +165,93 @@ function broadcastProgress(payload) {
 }
 
 /* ============================================================
+   下载目录预检
+   ============================================================ */
+
+/**
+ * 下载所需的最小剩余空间：4 GB。
+ *
+ * 依据（写死 2 GB 会放行「装不下」的目录，然后下到一半失败）：
+ *   官方游戏包约 2.80 GB（docs/登录与下载.md 实测值）
+ *   + 解压峰值：流程是「下载 zip → 解压到暂存区 → 校验 → 同卷 rename」，
+ *     过程中 zip 与解压产物同时存在，峰值在 2.80 GB + 安装后体积（≈3 GB 量级）
+ *   → 向上取到 4 GB。精确到字节没有意义（剩余空间本就是动态值），
+ *     关键是别再放行必然失败的目录。
+ */
+const MIN_FREE_BYTES = 4 * 1024 ** 3;
+
+/**
+ * 下载开始前的目录预检。
+ *
+ * 为什么放在建 DownloadControl 之前：预检失败属于「任务还没启动」，
+ * 若先置了 running 再失败，界面会看到一个已经结束但状态没清干净的任务，
+ * 并且要等 catch 走完才恢复。这里让失败发生在任何状态变更之前。
+ *
+ * root 来自渲染进程（用户在目录选择框里挑的路径），属于外部输入：
+ * 这是本文件里少数需要校验的边界之一。
+ *
+ * @param {string} root 用户选择的下载目录（绝对路径）
+ * @returns {Promise<void>} 不满足条件时抛错，message 可直接展示
+ */
+async function checkDownloadRoot(root) {
+  // 相对路径无法可靠地做后面几项检查（会按进程 cwd 解析，与用户所见不一致）
+  if (!path.isAbsolute(root)) {
+    throw new Error('下载目录必须是绝对路径');
+  }
+
+  let stats;
+  try {
+    stats = await fs.promises.stat(root);
+  } catch {
+    // 目录不存在与路径拼错对用户是同一件事：让他重选一个存在的目录
+    throw new Error(`下载目录不存在：${root}`);
+  }
+  if (!stats.isDirectory()) {
+    throw new Error(`下载目录不存在：${root}`);
+  }
+
+  // 可写性必须用**真实写探针**，不能用 fs.access(root, W_OK)。
+  //
+  // 实测（Windows）：对 icacls 造出的「只给 RX」目录，access(W_OK) 照样返回成功
+  // ——Node 在 Windows 上的 W_OK 只看只读属性、不评估 ACL，而紧接着的 writeFile
+  // 会立刻 EPERM。用 access 判等于放行一个必然失败的目录，用户要等下载阶段
+  // 才看到权限错误，且那时已经建了 control、置了 running。
+  //
+  // 探针删不掉时不报错：文件名点开头且带随机后缀，残留既不干扰下载内容，
+  // 也不会被目录扫描当成业务文件；反过来因删不掉而报「没有写入权限」是明确误报。
+  const probe = path.join(
+    root,
+    `.mcdev-write-probe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
+  try {
+    await fs.promises.writeFile(probe, '');
+  } catch {
+    throw new Error(`下载目录没有写入权限：${root}`);
+  } finally {
+    await fs.promises.unlink(probe).catch(() => {
+      /* 见上面的取舍说明：不把「删不掉」升级成权限错误 */
+    });
+  }
+
+  // 空间检查是「可选增强」：statfs 在部分平台/文件系统（网络盘、旧 Node）不可用，
+  // 拿不到容量不代表目录不可写，跳过即可，不能因此中断下载。
+  let freeBytes;
+  try {
+    const fsStats = await fs.promises.statfs(root);
+    freeBytes = fsStats.bavail * fsStats.bsize;
+  } catch (error) {
+    console.warn('[ipc] 无法读取下载目录剩余空间，跳过空间检查：', error.message);
+    return;
+  }
+
+  if (freeBytes < MIN_FREE_BYTES) {
+    const freeGb = (freeBytes / 1024 ** 3).toFixed(1);
+    const needGb = MIN_FREE_BYTES / 1024 ** 3;
+    throw new Error(`下载目录剩余空间不足（剩余 ${freeGb} GB，至少需要 ${needGb} GB）`);
+  }
+}
+
+/* ============================================================
    注册 IPC
    ============================================================ */
 
@@ -182,6 +269,42 @@ function registerAuthAndDownloadIpc(ctx) {
   const captcha = loadOptional('./captcha');
   const captchaWindow = loadOptional('./captcha-window');
   const devstats = loadOptional('./devstats');
+
+  /* ── 登录态同步到内核 ── */
+
+  /**
+   * 尽力把登录态变更告知内核（不阻塞、不抛错）。
+   *
+   * 为什么必须由主进程推送：凭据是 DPAPI 加密落盘的（session-store.js），
+   * 内核没有解密能力，它要的是**已解密**的明文会话 JSON，只能由主进程交过去。
+   * 内核写到 auth/session.json 之后，test.start 才能拿到真实 token；此前全仓
+   * 没有调用方，session.json 永不生成，测试永远拿到占位 token `mcdev-local-session`。
+   *
+   * 为什么不能 await、也不能抛错：内核可能还没起来（子进程未 spawn），也可能是
+   * 未实现该方法的旧内核，而登录/退出是用户可见的主流程，不能因为内核能力缺失而
+   * 失败——与 runInstall 里 kernelCommit 的降级口径一致，失败只记日志。
+   *
+   * 安全：session 含 token/cookies，这里只交给内核，绝不回传渲染进程。
+   *
+   * @param {string} method 内核方法名（auth.session.set / auth.session.clear）
+   * @param {object} params 参数
+   * @param {string} what 失败日志里的动作描述
+   */
+  function notifyKernelSession(method, params, what) {
+    const core = ctx.getCoreClient();
+    if (!core) return;
+    const onFailure = (error) => {
+      console.error(`[ipc] ${what}失败（不影响本地登录态）：`, error.message);
+    };
+    try {
+      // 不 await：内核慢或方法未实现时不能拖住登录/退出的返回。
+      // 挂上 catch 是必需的——fire-and-forget 的 rejection 否则会变成
+      // unhandledRejection，在 Electron 主进程里直接打红字。
+      core.invoke(method, params).catch(onFailure);
+    } catch (error) {
+      onFailure(error);
+    }
+  }
 
   /* ── 会话恢复 ── */
 
@@ -213,7 +336,42 @@ function registerAuthAndDownloadIpc(ctx) {
       console.error('[ipc] 恢复登录态失败：', error.message);
     }
   }
-  restoreSession();
+
+  const restored = restoreSession();
+
+  /**
+   * 把当前已登录会话补推给内核。
+   *
+   * 为什么不能只在 restoreSession 里推：main.js 的装配顺序是
+   * `registerIpc()` → `core.start()`，本层被注册时内核子进程还没 spawn，
+   * 此刻推送只会拿到「业务内核未运行」，重启后内核永远拿不到会话。
+   * 所以改为等内核 ready 之后补一次；登录成功时也会推（那时内核通常已就绪），
+   * 两条路径共用同一个 notifyKernelSession，不另造一套登录态。
+   */
+  async function syncSessionToCore() {
+    // await 恢复结果：ready 可能比 DPAPI 解密+读盘更早到，
+    // 不等这一步会读到 authState.session 仍是 null，白白漏掉一次同步。
+    await restored;
+    if (authState.state !== 'signed' || !authState.session) return;
+    notifyKernelSession('auth.session.set', { session: authState.session }, '同步登录态到内核');
+  }
+
+  // 内核可能已经在跑（接线层重复装配的自测场景），也可能要等 ready；
+  // 两种都覆盖，语义不变：内核一可用就把会话交过去。
+  //
+  // 用常驻的 on 而不是 once：内核崩溃重启后同样会重新 emit ready，
+  // 那时 session.json 可能已被清理，需要再交一次。多次推送是幂等的
+  // （内核是覆盖写），比漏推安全。
+  const handleCoreReady = () => {
+    syncSessionToCore();
+  };
+  {
+    const core = ctx.getCoreClient();
+    if (core) {
+      if (core.ready) syncSessionToCore();
+      core.on('ready', handleCoreReady);
+    }
+  }
 
   /* ── auth 通道 ── */
 
@@ -271,6 +429,10 @@ function registerAuthAndDownloadIpc(ctx) {
           avatarUrl: session.avatarUrl || ''
         };
         setAuthState('signed');
+        // 会话交内核落盘：test.start 的 token/user_id 由内核从这里读。
+        // 放在 writeSession 之后、setAuthState 之后：本地登录态已经成立，
+        // 内核同步是下游动作，失败不该回滚用户已经成功的登录。
+        notifyKernelSession('auth.session.set', { session }, '同步登录态到内核');
         return authView();
       })
       .catch((error) => {
@@ -316,6 +478,9 @@ function registerAuthAndDownloadIpc(ctx) {
       });
     }
     setAuthState('anonymous');
+    // 内核侧同样要清：留着 session.json 会让下一次 test.start 拿着
+    // 已退出账号的 token 去连服务器，表现为「退出后测试反而 401」。
+    notifyKernelSession('auth.session.clear', {}, '清除内核登录态');
     return authView();
   });
 
@@ -421,25 +586,34 @@ function registerAuthAndDownloadIpc(ctx) {
     // running 标记、也没有可 cancel 的对象——取消请求变成空操作，
     // 界面就永远停在 0% 且按钮变灰后退不出来。
     // （实测现象：点开始后 allStages=[]，一个进度事件都没有。）
-    const control = new downloader.DownloadControl();
-    downloadState.running = version;
-    downloadState.cancel = () => control.cancel();
+    //
+    // 目录预检插在更前面：它失败时任务根本还没开始，不应该留下任何
+    // running 状态。因此 control 改为在 try 内创建，catch 里按需判空。
+    let control = null;
 
     const emit = (progress) => {
       downloadState.lastProgress = progress;
       broadcastProgress(progress);
     };
 
-    // 一旦用户在此之前点了取消，后续每一步都要能停下来
-    const guard = () => {
-      if (control.cancelled) {
-        const error = new Error('下载已取消');
-        error.code = 'DOWNLOAD_CANCELLED';
-        throw error;
-      }
-    };
-
     try {
+      // 预检必须在建 control 与置 running 之前：目录不可用时直接终态，
+      // 界面拿到的就是一条明确的「目录不存在/无权限/空间不足」。
+      await checkDownloadRoot(root);
+
+      control = new downloader.DownloadControl();
+      downloadState.running = version;
+      downloadState.cancel = () => control.cancel();
+
+      // 一旦用户在此之前点了取消，后续每一步都要能停下来
+      const guard = () => {
+        if (control.cancelled) {
+          const error = new Error('下载已取消');
+          error.code = 'DOWNLOAD_CANCELLED';
+          throw error;
+        }
+      };
+
       emit({
         stage: 'catalog',
         version,
@@ -474,12 +648,17 @@ function registerAuthAndDownloadIpc(ctx) {
       startInstallRun({ client, control, target, version, root, emit });
       return { accepted: true };
     } catch (error) {
-      // 准备阶段就失败（含用户在拉清单时取消）：直接把终态推给界面，
+      // 准备阶段就失败（含目录预检失败、用户在拉清单时取消）：直接把终态推给界面，
       // 否则按钮会一直是「取消下载」退不出来。
+      //
+      // control 可能还是 null（预检在建它之前就抛了），所以判取消要判空：
+      // 不加这一步，目录不可用时会变成 TypeError，界面拿到的错误文案
+      // 就成了一句跟目录无关的内部报错。
       downloadState.running = null;
       downloadState.cancel = null;
       const cancelled =
-        (error && error.code === 'DOWNLOAD_CANCELLED') || control.cancelled;
+        (error && error.code === 'DOWNLOAD_CANCELLED') ||
+        Boolean(control && control.cancelled);
       emit({
         stage: cancelled ? 'cancelled' : 'error',
         version,
@@ -577,11 +756,16 @@ function registerAuthAndDownloadIpc(ctx) {
     //       校验与提交交给内核（文件系统操作是内核职责，且它已有 md5）。
     // 内核的 commit 会自己写 patch.json 与 .mcdev-game.json，并清暂存区，
     // 因此给 installer 传一个「只解压、不写元数据」的提交回调。
+    //
+    // registration 记录内核的登记结果（见 kernelCommit）：commit 成功但登记
+    // 失败时，这里要把事实带给界面，不能让用户以为进了列表却找不到。
+    let registration = null;
+
     const kernelCommit = async (stageDir, destination) => {
       const core = ctx.getCoreClient();
       if (!core) return installer.defaultCommit(stageDir, destination);
       try {
-        await core.invoke('download.commit', {
+        const result = await core.invoke('download.commit', {
           stage: stageDir,
           version,
           root,
@@ -594,6 +778,12 @@ function registerAuthAndDownloadIpc(ctx) {
           },
           patchText
         });
+        // 登记结果必须留着：内核返回 registered:false 表示「文件已落盘但没进
+        // 游戏列表」，用户不手动导入就永远看不到这个版本。旧内核没有该字段，
+        // 此时视为「不适用」而不是失败，不能误报。
+        if (result && result.registered === false) registration = false;
+        else registration = true;
+        return result;
       } catch (error) {
         // 内核还是旧版本（未实现该方法）时不能把下载卡死，退回本地 rename
         if (error && /未实现的方法/.test(error.message || '')) {
@@ -601,6 +791,27 @@ function registerAuthAndDownloadIpc(ctx) {
         }
         throw error;
       }
+    };
+
+    // 拦截终态 done 事件：把「已安装但未登记」的事实带出去。
+    //
+    // 为什么在这里拦截而不是改 installer：installer 不认识「登记」这件事
+    // （它是通用安装器），而且 installer.js 不在本次写作用域内。
+    // done 的 message 会被渲染层展示，注册字段 registered 供前端做更明确的提示。
+    const emitProgress = (progress) => {
+      if (progress && progress.stage === 'done' && registration === false) {
+        console.error(
+          `[ipc] 游戏 ${version} 已安装但内核未登记到游戏列表（download.commit registered=false）`
+        );
+        emit({
+          ...progress,
+          registered: false,
+          // 文案要能让用户自助：说明「装好了」+「列表里没有」+「怎么办」
+          message: `游戏 ${version} 已安装，但未能加入游戏列表，请在游戏页手动导入`
+        });
+        return;
+      }
+      emit(progress);
     };
 
     return installer.installGame({
@@ -616,7 +827,8 @@ function registerAuthAndDownloadIpc(ctx) {
         client_type: target.clientType || 'opengl'
       },
       control,
-      onProgress: emit,
+      // 用包装后的 emit：只影响 done 事件的文案与附加字段，其余进度原样透传
+      onProgress: emitProgress,
       // 元数据与提交都交给内核：内核会自己写 patch.json 与 .mcdev-game.json，
       // installer 若同时也写一遍，两处字段一旦漂移就会不一致。
       commitHandlesMetadata: true,
@@ -712,6 +924,12 @@ function registerAuthAndDownloadIpc(ctx) {
         captchaWindow.cancelCaptcha();
       }
       if (downloadState.cancel) downloadState.cancel();
+      // 摘掉 ready 监听：本层被重新装配时（自测脚本会重复 register），
+      // 旧闭包还挂在 CoreClient 上会一直持有已废弃的 authState 引用。
+      const core = ctx.getCoreClient();
+      if (core && typeof core.removeListener === 'function') {
+        core.removeListener('ready', handleCoreReady);
+      }
     }
   };
 }

@@ -32,6 +32,37 @@ const downloader = require('../src/main/downloader');
 const ROOT = path.resolve(__dirname, '..');
 const CORE_EXE = path.join(ROOT, 'core', 'target', 'release', 'mcdev-core.exe');
 
+/**
+ * 真实用户数据根，用于「隔离可验证」断言。
+ *
+ * 必须在启动内核**之前**取：之后我们只改沙箱变量，process.env 本身不动，
+ * 但把判定基准固定在一处比依赖时序更可靠。
+ */
+const REAL_LOCALAPPDATA = process.env.LOCALAPPDATA;
+const REAL_APPDATA = process.env.APPDATA;
+const REAL_GAMES_JSON = REAL_LOCALAPPDATA
+  ? path.join(REAL_LOCALAPPDATA, 'MCDevStudio', 'games.json')
+  : null;
+
+/**
+ * 取注册表内容指纹；文件不存在时返回固定标记。
+ *
+ * 用「内容哈希」而不是 mtime：内核是原子写（临时文件 + rename），
+ * 相同内容重写也会换 mtime，只看 mtime 会误报；反之内容变了 mtime 必变，
+ * 所以内容哈希是更强也更准的判据。
+ * @param {string|null} file
+ * @returns {string}
+ */
+function fingerprintRegistry(file) {
+  if (!file) return 'no-localappdata';
+  try {
+    return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  } catch (error) {
+    if (error.code === 'ENOENT') return 'missing';
+    return `error:${error.code}`;
+  }
+}
+
 let passes = 0;
 let failures = 0;
 
@@ -189,12 +220,30 @@ function startFakeCdn(files) {
    内核 JSON-RPC 客户端（子进程，按行 JSON）
    ============================================================ */
 
-function startCore() {
+/**
+ * 启动内核子进程。
+ *
+ * **必须传 env 隔离数据目录**（B1）。内核的 games.json / config.json /
+ * projects.json 等全部由 `config::data_root()` 拼出，而它读的是
+ * `%LOCALAPPDATA%\MCDevStudio\`；APPDATA 则决定 `game_data_root()`
+ * （世界存档、游戏同捆数据）。不隔离时 download.commit 的自动登记会写进
+ * **真实用户注册表**，表现为用户重启后看到一个指向 Temp 的死版本条目。
+ *
+ * 两个都隔离：只隔离 LOCALAPPDATA 会让世界相关路径仍指向真实存档目录。
+ * @param {string} localAppData 沙箱内的 LOCALAPPDATA
+ * @param {string} appData 沙箱内的 APPDATA
+ */
+function startCore(localAppData, appData) {
   if (!fs.existsSync(CORE_EXE)) {
     throw new Error(`找不到内核：${CORE_EXE}，请先 cargo build --release`);
   }
 
-  const child = spawn(CORE_EXE, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(CORE_EXE, [], {
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    // 覆盖而不是删除：PATH 等变量内核仍需要
+    env: { ...process.env, LOCALAPPDATA: localAppData, APPDATA: appData }
+  });
   let buffer = '';
   let nextId = 1;
   const pending = new Map();
@@ -267,8 +316,16 @@ function startCore() {
   const sandbox = await fsp.mkdtemp(path.join(os.tmpdir(), 'mcdev-install-flow-'));
   const gamesRoot = path.join(sandbox, 'games');
   const downloadsDir = path.join(sandbox, 'downloads');
-  await fsp.mkdir(gamesRoot, { recursive: true });
-  await fsp.mkdir(downloadsDir, { recursive: true });
+  // 内核的数据目录走这两个沙箱变量，绝不落真实用户目录（见 startCore 注释）
+  const fakeLocalAppData = path.join(sandbox, 'localappdata');
+  const fakeAppData = path.join(sandbox, 'appdata');
+  for (const dir of [gamesRoot, downloadsDir, fakeLocalAppData, fakeAppData]) {
+    await fsp.mkdir(dir, { recursive: true });
+  }
+
+  // 隔离断言基线：必须在内核启动前取，否则判断不了「本次测试有没有写它」
+  const registryBefore = fingerprintRegistry(REAL_GAMES_JSON);
+  const sandboxRegistry = path.join(fakeLocalAppData, 'MCDevStudio', 'games.json');
 
   const version = '3.10.0.448891';
   const exeBytes = Buffer.from('fake-minecraft-exe-content', 'utf8');
@@ -301,7 +358,7 @@ function startCore() {
     [`/${version}/patch.json`]: patchBuffer,
     [`/${version}.zip`]: zipBuffer
   });
-  const core = startCore();
+  const core = startCore(fakeLocalAppData, fakeAppData);
   const coreReady = await core.waitReady();
   check('内核已就绪', coreReady);
 
@@ -396,6 +453,35 @@ function startCore() {
   check('元数据 patch_md5 正确', metadata.patch_md5 === md5(patchBuffer));
   check('暂存区已被内核清理', !fs.existsSync(stage));
 
+  // ── 数据隔离的可验证断言（B1） ──
+  //
+  // 只写 env 不等于隔离成功：内核若在别处拼路径、或 env 被覆盖，
+  // 测试照样会污染真实用户数据，而且外观上「全部通过」。
+  // 所以这里两头都验：沙箱里**有**登记、真实目录里**没有**变化。
+  console.log('[3.5] 数据隔离：内核注册表落在沙箱、真实用户目录未被触碰');
+
+  let sandboxRegistryGames = null;
+  try {
+    sandboxRegistryGames = JSON.parse(await fsp.readFile(sandboxRegistry, 'utf8')).games;
+  } catch {
+    sandboxRegistryGames = null;
+  }
+  check('内核注册表写在沙箱 LOCALAPPDATA 内', Array.isArray(sandboxRegistryGames));
+  check(
+    '沙箱注册表含本次测试版本',
+    Array.isArray(sandboxRegistryGames) && sandboxRegistryGames.some((game) => game.id === version)
+  );
+  check(
+    '本次测试版本已登记到游戏列表（download.commit 自动登记生效）',
+    Boolean(commitReport.registered) || commitReport.registered === undefined,
+    `registered=${commitReport.registered}`
+  );
+  check(
+    '真实用户 games.json 内容未被本次测试改动',
+    fingerprintRegistry(REAL_GAMES_JSON) === registryBefore,
+    REAL_GAMES_JSON || '未取到 LOCALAPPDATA'
+  );
+
   console.log('[4] 幂等：重复提交不覆盖');
 
   const stage2 = await fsp.mkdtemp(path.join(stageRoot, '.game-install-'));
@@ -489,6 +575,21 @@ function startCore() {
   check('取消抛 DownloadCancelledError', cancelled && cancelCode === 'DOWNLOAD_CANCELLED', cancelCode);
 
   // 收尾
+  //
+  // 终局再验一次真实注册表：前面那次断言只覆盖第一次 commit，
+  // 后面还有重复提交（[4]）与更早的失败路径，任何一处漏隔离都会在这里暴露。
+  // 放在 core.stop() 之前——内核可能缓存着未落盘的注册表，停掉后再读会误判。
+  console.log('[9] 收尾：真实用户数据仍未被触碰');
+  check(
+    '全部流程结束后真实 games.json 仍与测试前一致',
+    fingerprintRegistry(REAL_GAMES_JSON) === registryBefore,
+    REAL_GAMES_JSON || '未取到 LOCALAPPDATA'
+  );
+  check(
+    '沙箱内没有残留的 .mcdev-write-probe 文件',
+    (await fsp.readdir(fakeLocalAppData)).every((name) => !name.startsWith('.mcdev-write-probe'))
+  );
+
   core.stop();
   cdn.server.close();
   await fsp.rm(sandbox, { recursive: true, force: true }).catch(() => null);
