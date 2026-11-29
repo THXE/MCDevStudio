@@ -139,7 +139,7 @@ cargo build --release --manifest-path core\Cargo.toml
 ### 运行测试
 
 ```powershell
-# 内核：94 项
+# 内核：全套单测（项数以 cargo test 实际输出为准）
 cargo test --release --manifest-path core\Cargo.toml
 
 # 登录密码学与协议：66 项
@@ -154,7 +154,7 @@ $env:MCDEV_CAPTCHA_STUB='1'; node node_modules\electron\cli.js tools\test-captch
 # 下载链路：150 项
 node tools\test-download.js
 
-# 端到端安装（假 CDN + 真实内核）：34 项
+# 端到端安装（假 CDN + 真实内核）：40 项
 node tools\test-install-flow.js
 
 # 热重载生成物自检（含 Python 2.7 解析）：24 项
@@ -182,10 +182,26 @@ node tools\probe-main-wiring.js
 node node_modules\electron\cli.js . --eval=home --eval-file=probe-brand.js
 ```
 
-当前合计 677 项全部通过。
+当前可跑部分**全部通过**：内核单测全套 + Node 自测 500+ 项。
 
-> `test-hotreload-launch.js` 里有一项断言硬编码期望热重载按键为 F8（`RELOAD_KEY = 119`）。
-> 若设置里改过按键，该项会失败——这是测试依赖环境配置，不是业务缺陷；还原默认键后全绿。
+> **项数不恒定，不做合计承诺**。任何写死的合计（无论 677、678 还是别的）迟早会过期——原因有四：
+> ① `test-hotreload.js` 的项数随被测 `.py` 文件数变化；② `test-hotreload-launch.js` 在桩不驻留时会跳过 3 项；
+> ③ `test-captcha.js` / `test-templates-live.js` 需要 Electron 图形环境，无 GUI 的机器上跑不了；
+> ④ 内核单测随功能改造持续增长（新增路由通常自带新测试）。
+> 以各脚本自己打印的输出为准，不要拿上面任何一个数字当回归门禁。
+
+> `test-hotreload-launch.js` 有一项断言**硬编码**期望热重载按键为 F8：`tools/test-hotreload-launch.js:308`
+> 断言生成的配置里含 `RELOAD_KEY = 119`。
+> 若设置里改过按键，该项会失败——本机实测：把 `config.json` 的 `hotReloadKey` 改成 `72`（H）后该项失败，23 项里只过 22 项。
+> 这是测试依赖环境配置，不是业务缺陷；还原默认 F8 后全绿。正解是测试改为动态读取配置，本轮只在文档补注。
+
+> **并行跑 `cargo test` 会产生假失败**：`template` 的测试夹具用 `std::env::temp_dir()` + **固定名目录**，
+> 开头会 `remove_dir_all` 同名目录。多个进程共用同一个 `%TMP%` 并行跑测试时会互相删夹具，
+> 表现为 template 测试莫名其妙失败——代码没坏，是测试互踩。
+> **对策：各进程用独立 `TMP`/`TEMP`，或串行跑。**
+
+> `test-install-flow.js` **在沙箱内跑**：隔离 `LOCALAPPDATA` / `APPDATA`，并用真实 `games.json`
+> 的指纹断言保证不触碰你本机的游戏列表。
 
 ---
 
@@ -247,7 +263,7 @@ MCDevStudio/
 │       ├── game.rs         游戏版本扫描
 │       ├── project.rs      项目注册表与结构识别
 │       ├── template.rs     模板识别、导入、生成与实例化
-│       ├── world.rs        存档扫描
+│       ├── world.rs        存档扫描与导出（world.export）
 │       ├── launch.rs       启动测试
 │       ├── leveldata.rs    NBT 读写
 │       ├── session.rs      运行态与会话
@@ -287,6 +303,9 @@ MCDevStudio/
 │       ├── styles/             设计令牌与样式
 │       └── log/                日志子窗口
 │
+│   通用 IPC：dialog:select-directory / dialog:save-file / file:write-text
+│             （选路径与写文本分开，日志保存与世界导出共用）
+│
 ├── docs/                   文档
 ├── tools/                  开发期自动化脚本（含各模块自测与探针）
 └── build/                  构建产物（不入库）
@@ -314,20 +333,27 @@ MCDevStudio/
 | **下载游戏** | 服务发现、Cookie 换 MCS 令牌、版本清单、CDN 签名、Range 续传下载、解压、逐文件 MD5 校验、原子安装 |
 | **模组热重载** | 游戏内按键（默认 F8）重载 MODSDK 脚本，物品栏 tip + 聊天框提示；辅助行为包随测试会话自动生成与回收 |
 | **模板系统** | 项目统一从模板创建：内置三项 + 单 zip 导入 + 从已有项目反向生成；占位符替换覆盖目录名/文件名/文本内容，UUID 每次重生成 |
+| **世界导出** | 存档目录复制到用户选定位置（内核 `world.export`）；日志保存走 `dialog.save-file` + `file:write-text` |
 
 ### 未实现
 
 | 优先级 | 功能 | 阻塞点 |
 | --- | --- | --- |
-| P1 | 项目/世界导出 | 无 |
+| P1 | 项目导出 | 菜单项保留但**禁用**，需内核实现打包 |
+| P1 | 复制项目 | 菜单项保留但**禁用**，需 `project.duplicate` + manifest UUID 重写 |
+| P1 | 通过 VSCode 打开 | 菜单项保留但**禁用**，`shell.openPath` 拉不起 `code`，需新通道 |
 | P2 | 多开与联机 | 需完整 RPC 协议 |
-| P2 | 深度文件校验 | 无 |
+| P2 | 深度文件校验 | 安装期逐文件 MD5 已实现；缺「对已装版本重校验」入口 |
+
+> 三个禁用菜单项都带 `aria-disabled` 与 tooltip 说明，**不会点了没反应、也不会谎称在做**。
 
 完整清单见 **[功能清单](docs/功能清单.md)**，登录与下载的实现契约与验证边界见 **[登录与下载](docs/登录与下载.md)**。
 
 > **模组热重载**走的是「内核生成辅助行为包 + 游戏内执行 + 引擎内部接口」这条路线，而非最初规划的文件哈希轮询。生成、部署、注入、世界清单、回收已全链路验证；**游戏内按键的实际效果尚未实机验收**。实现见 **[热重载](docs/热重载.md)**，参考项目分析见 **[热重载实现分析](docs/MCDevHelper热重载实现分析.md)**。
 
-> 登录与下载**尚未用真实开发者账号实机验收**：协议层已用假账号验证到「服务端返回业务错误而非协议错误」，447 窗口与下载安装链路已自测。详见上述文档第六节。
+> 登录与下载**尚未用真实开发者账号实机验收**：协议层已用假账号验证到「服务端返回业务错误而非协议错误」，447 验证窗口与下载安装链路已自测；**真实开发者账号的实机验收未留档、不可复现**，不计为已验收。详见上述文档第六节。
+
+> **登录态已进内核，但没进游戏本体**：内核现在会把国内会话（`S_INFO`/`P_INFO` cookies）正确判为 `signed`，并在启动测试时往测试日志写一条「登录态：已使用账号 X 的凭据」或「登录态：未登录，测试使用本地占位凭据」，凭据来源从此**可观测**。但 token **尚未**写进 cppconfig 下发给游戏——`player_info.user_id` 仍是 0、`urs` 仍是空、`room_info` 仍是空对象，所以「游戏内是否用到账号身份」**未验证**。这是有意留白而非漏做：`room_info` 非空会让游戏走多人房间初始化并崩溃，接真凭据必须与联机功能一起设计。详见 [登录与下载](docs/登录与下载.md) 4.2.1。
 
 > **首页开发者数据**复用登录态调用开发者平台数据概览接口。端点、尾斜杠行为、未登录响应形态、状态判定与 14 个字段名均已对齐真实接口探测与参考实现源码，并有 78 项纯 Node 自测；**同样待真实开发者账号实机验收**（依赖上述登录链路）。缺字段时显示「数据不可用」而不是填 0，避免把接口改版伪装成「收益为 0」。契约见 **[开发者数据](docs/开发者数据.md)**。
 
