@@ -38,7 +38,10 @@ export const api = {
   listGames: () => call('game.list'),
   scanGames: (root) => call('game.scanRoot', { root }),
   importGame: (path) => call('game.import', { path }),
-  removeGame: (id) => call('game.remove', { id }),
+  // force 只在用户已看到「该版本正被哪些项目引用」并确认后才由界面置 true。
+  // 默认 false：内核会返回 Conflict（message 列出项目名，data.projects 是数组），
+  // 由界面弹二次确认，避免静默清掉项目的版本绑定。
+  removeGame: (id, force = false) => call('game.remove', { id, force }),
   setDefaultGame: (id) => call('game.setDefault', { id }),
   refreshGames: () => call('game.refresh'),
 
@@ -57,6 +60,10 @@ export const api = {
   bindWorld: (payload) => call('world.bind', payload),
   unbindWorld: (levelId) => call('world.unbind', { levelId }),
   newLevelId: () => call('world.newLevelId'),
+  // 导出存档：targetDir 是**目录**而非文件名——文件名由内核对 levelId 拼成
+  // `<levelId>.mcworld`，前端只负责让用户挑一个落点目录，不掺和命名。
+  // 返回 { path } 是实际写出的目录绝对路径，用于提示用户到哪去找。
+  exportWorld: (levelId, targetDir) => call('world.export', { levelId, targetDir }),
 
   // ── 测试 ──
   startTest: (payload) => call('test.start', payload),

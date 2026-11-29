@@ -101,7 +101,12 @@ const state = {
     // 额外勾选的模组项目 id（不含当前项目）
     extraProjectIds: [],
     // 新建世界时收集的 world_info 参数；为 null 表示沿用所选存档的原有参数
-    worldOptions: null
+    worldOptions: null,
+    // 正在导出的存档 levelId（null 表示没有导出在跑）。
+    // 必须挂在 state 而不是按钮节点上：世界列表每次重渲染都会重建按钮，
+    // 节点上的任何标记都会随 innerHTML 清空一起消失，于是「导出中」会闪回可点，
+    // 用户连点两次就会对同一个存档并发导出。
+    exportingLevelId: null
   },
 
   // 下载：版本清单来自主进程 download.list，进度来自 download.onProgress
@@ -1725,6 +1730,11 @@ function initProjectMenu() {
     const item = event.target.closest('.ctx-item');
     if (!item || !menuProject) return;
 
+    // 禁用项必须是彻底的 no-op：右键菜单是「点一下就可能删数据」的界面，
+    // 任何半途而废的动作都比不响应更糟。这里在取 action 之前就返回，
+    // 连 closeProjectMenu 都不做，让用户能看清 tooltip 再决定。
+    if (item.getAttribute('aria-disabled') === 'true') return;
+
     const project = menuProject;
     const action = item.dataset.act;
 
@@ -1739,15 +1749,10 @@ function initProjectMenu() {
           if (!ok) toast('无法打开该目录', 'error');
         });
         break;
-      case 'vscode':
-        toast(`用 VSCode 打开 ${project.folderName}`);
-        break;
-      case 'export':
-        toast(`正在导出 ${project.displayName}`);
-        break;
-      case 'copy':
-        duplicateProject(project);
-        break;
+      // vscode / export / copy 三项没有真实内核能力，已在 index.html 标为
+      // aria-disabled 并带 data-tip；上面的拦截保证它们走不到这里。
+      // 早先的 toast 只报了个「正在导出 X」的假进度，用户等待后什么也没发生，
+      // 属于假实现，已整段删除而不是改成更含糊的文案。
       case 'pin':
         try {
           const next = !project.pinned;
@@ -1822,32 +1827,10 @@ function initProjectMenu() {
   });
 }
 
-function duplicateProject(project) {
-  const suffix = ' 副本';
-  let displayName = project.displayName + suffix;
-  let folderName = project.folderName + 'Copy';
-  let index = 2;
-  while (state.projects.some((item) => item.folderName === folderName)) {
-    displayName = `${project.displayName}${suffix} ${index}`;
-    folderName = `${project.folderName}Copy${index}`;
-    index += 1;
-  }
-
-  const copy = {
-    ...project,
-    id: `p-${Date.now().toString(36)}`,
-    displayName,
-    folderName,
-    path: `${project.path}-copy`,
-    pinned: false,
-    updatedAt: new Date().toISOString()
-  };
-
-  state.projects.unshift(copy);
-  renderProjects();
-  renderHome();
-  toast('已复制项目');
-}
+/* 这里曾有 duplicateProject()：它伪造 id、用 `${path}-copy` 拼出一个并不存在的目录，
+   只往内存数组里塞一条记录，磁盘上什么都没发生。用户以为复制成功了，重启后副本消失。
+   真实现需要内核新增 project.duplicate 并重写两个 manifest 的 UUID（否则同一份包
+   会被游戏视为重复挂载），成本与风险都不小，本轮不做，菜单项改为诚实禁用。 */
 
 /* ============================================================
    游戏页
@@ -1857,6 +1840,134 @@ function filteredGames() {
   if (state.gameFilter === 'ok') return state.games.filter((item) => item.status === 'ok');
   if (state.gameFilter === 'bad') return state.games.filter((item) => item.status !== 'ok');
   return state.games;
+}
+
+/**
+ * 把内核 game.list / game.refresh 返回的条目映射成界面模型。
+ *
+ * 显式逐字段映射而不是整体透传：内核会陆续加字段（例如 download.commit
+ * 现在会带 registered），界面只认识自己渲染的那几项，多余的字段不进 state，
+ * 免得将来某处不小心按「有字段就算有功能」去用。
+ */
+function mapGames(games) {
+  return games.map((g) => ({
+    id: g.id,
+    version: g.version,
+    path: g.path,
+    clientType: g.clientType,
+    engines: g.engines || ['opengl'],
+    status: g.status,
+    addedAt: g.addedAt,
+    default: Boolean(g.default),
+    fileCount: g.fileCount || 0
+  }));
+}
+
+/**
+ * 重新检查全部游戏环境，返回刷新后的 state.games。
+ *
+ * 「检查全部」与每行的「重新检查」是同一件事，只是一次看 N 行还是 1 行，
+ * 所以抽成公共函数：两处各写一份必然会在某次改动后不同步（之前「检查全部」
+ * 就只是个 toast，什么也没检查）。
+ */
+async function recheckGames() {
+  const games = await api.refreshGames();
+  state.games = mapGames(games);
+  renderGames();
+  renderHome();
+  syncSettings();
+  return state.games;
+}
+
+/**
+ * 移除一个已登记的游戏版本（从列表移除配置，不动磁盘文件）。
+ *
+ * force 语义与内核 game.remove 对齐：
+ *   false（默认）→ 若该版本仍被项目引用，内核返回 Conflict，这里转成二次确认；
+ *   true         → 用户已被告知影响，重试时带 force，内核清掉项目的版本绑定后移除。
+ */
+
+/**
+ * 【重要背景：为什么这里靠字符串匹配，而不是 error.kind】
+ *
+ * 内核的 Conflict 错误里其实带了结构化信息
+ * （error.data = { kind: 'Conflict', projects: [...] }，见 core/src/route.rs
+ * 的 game.remove 分支），但**这些字段到不了渲染层**。
+ *
+ * 原因：主进程把内核错误原样 throw 出 IPC handler 时，Electron 只把
+ * Error.message 序列化过来。自定义挂在 error 上的 kind / code / data
+ * 在跨进程时全部丢失，渲染进程拿到的 Error 上这些键根本不存在。
+ *
+ * 实测确认（Electron 45.4.1，最小复现：handler 里 throw 一个带
+ * kind='Conflict'、data={projects:[...]} 的 Error）：
+ *   渲染侧 error.message = "Error invoking remote method 'x': Error: 该版本正被..."
+ *   error.kind === undefined        → true
+ *   error.data === undefined        → true
+ *   Object.keys(error).length       → 0
+ * （同一实验里消息正文与其中的中文项目名都完好，只有自定义属性丢了。）
+ *
+ * 因此 P1-5 的前端只能退一步，用内核那条**固定措辞**的消息前缀来识别
+ * Conflict。这是个脆弱点，后人必须知道：
+ *   - 它依赖 core/src/route.rs 里那句「该版本正被以下项目引用：…」不被改写；
+ *   - 内核若改了文案，这里会静默退化成普通的错误 toast（不会误删数据，
+ *     但用户看不到二次确认）；
+ *   - 根治办法是让主进程把错误包成结构化返回值（例如 { ok:false, kind, data, message }）
+ *     再交给渲染层，那需要改主进程通道，不在本层职责内。
+ *
+ * 注：本文件其他位置的 error.kind 判断（如 test.stop 的 Conflict）同样不可靠，
+ * 属于同一历史包袱，本轮只修 game.remove 这一条真正影响数据安全的路径。
+ */
+function removeGameConfig(game, { force = false } = {}) {
+  return api.removeGame(game.id, force).then(() => {
+    state.games = state.games.filter((node) => node.id !== game.id);
+    renderGames();
+    renderHome();
+    // 默认版本顺延由内核负责（它只挑 status 为 ok 的版本，全坏才留空），
+    // 前端原来在这里乐观地把 state.games[0] 设成默认，会和内核选出不同的版本，
+    // 界面上「默认」徽标与设置页下拉就对不上。这里以内核结果为准重拉一次。
+    return api.getConfig().then((config) => {
+      state.config.defaultGameId = config.defaultGameId || null;
+      state.games.forEach((node) => {
+        node.default = node.id === state.config.defaultGameId;
+      });
+      renderGames();
+      renderHome();
+      syncSettings();
+      toast('已移除配置');
+    });
+  }).catch((error) => {
+    // 识别依据是消息前缀而非 error.kind —— 原因见上方【重要背景】注释块。
+    if (!force && String(error && error.message).includes('该版本正被以下项目引用')) {
+      const names = referencedProjectNames(error.message);
+      askConfirm({
+        title: '版本仍被项目引用',
+        body:
+          `${names || '部分项目'}仍绑定着 ${game.version}。` +
+          '继续移除会清除这些项目的版本绑定，下次开测需要重新指定版本；' +
+          '磁盘上的游戏文件不会被删除。',
+        okLabel: '仍要移除',
+        danger: true,
+        onOk: () => removeGameConfig(game, { force: true })
+      });
+      return;
+    }
+    toast(describeError(error), 'error');
+  });
+}
+
+/**
+ * 从内核的 Conflict 消息里抠出项目名。
+ *
+ * 消息格式固定为「该版本正被以下项目引用：A、B。继续移除将清除…」（route.rs），
+ * 但 error.data.projects 到不了渲染层（原因见 removeGameConfig 上方的
+ * 【重要背景】注释块），只能从这条消息里取。
+ * 取不到时返回空串，由调用方退化成「部分项目」，不会因此编造项目名。
+ *
+ * 实测：真实内核消息经 IPC 后正则仍能命中，取到「引用检查项目」这样的完整名称。
+ */
+function referencedProjectNames(message) {
+  const match = /该版本正被以下项目引用：([^。]+)/.exec(String(message || ''));
+  return match ? match[1].trim() : '';
 }
 
 function renderGames() {
@@ -1929,23 +2040,11 @@ function renderGames() {
           title: '重新检查',
           onclick: async () => {
             try {
-              const games = await api.refreshGames();
-              state.games = games.map((g) => ({
-                id: g.id,
-                version: g.version,
-                path: g.path,
-                clientType: g.clientType,
-                engines: g.engines || ['opengl'],
-                status: g.status,
-                addedAt: g.addedAt,
-                default: Boolean(g.default),
-                fileCount: g.fileCount || 0
-              }));
-              renderGames();
-              renderHome();
-              const fresh = state.games.find((g) => g.id === game.id);
+              // 单行重新检查：只关心这一个版本的结果
+              const fresh = await recheckGames();
+              const item = fresh.find((g) => g.id === game.id);
               toast(
-                fresh && fresh.status === 'ok'
+                item && item.status === 'ok'
                   ? `${game.version} 文件完整`
                   : `${game.version} 文件缺失`
               );
@@ -1962,22 +2061,10 @@ function renderGames() {
               title: '移除游戏配置',
               body: `仅从列表移除 ${game.version}，不会删除磁盘上的游戏文件。`,
               okLabel: '移除',
-              onOk: async () => {
-                try {
-                  await api.removeGame(game.id);
-                  state.games = state.games.filter((node) => node.id !== game.id);
-                  if (game.default && state.games.length > 0) {
-                    state.games[0].default = true;
-                    state.config.defaultGameId = state.games[0].id;
-                  }
-                  renderGames();
-                  renderHome();
-                  syncSettings();
-                  toast('已移除配置');
-                } catch (error) {
-                  toast(describeError(error), 'error');
-                }
-              }
+              // 先过一道普通确认，再交给 removeGameConfig：
+              // 若内核回 Conflict（版本仍被项目引用），它会在 catch 里换成
+              // 一个列出项目名、主按钮为危险色的二次确认，用户始终知情。
+              onOk: () => removeGameConfig(game)
             });
           }
         }, [icon('#i-trash')])
@@ -1999,8 +2086,25 @@ function initGamePage() {
     renderGames();
   });
 
-  $('#btnCheckAll').addEventListener('click', () => {
-    toast('正在检查全部游戏环境');
+  // 「检查全部」是真实执行：与每行的「重新检查」共用 recheckGames()，
+  // 一次重扫全部已登记环境并回填 state。按钮在请求期间禁用，避免堆叠多次扫描。
+  $('#btnCheckAll').addEventListener('click', async () => {
+    const button = $('#btnCheckAll');
+    button.setAttribute('aria-disabled', 'true');
+    try {
+      await recheckGames();
+      const bad = state.games.filter((item) => item.status !== 'ok').length;
+      toast(
+        bad === 0
+          ? `已检查 ${state.games.length} 个环境，全部可用`
+          : `已检查 ${state.games.length} 个环境，${bad} 个需要处理`,
+        bad === 0 ? 'success' : 'info'
+      );
+    } catch (error) {
+      toast(describeError(error), 'error');
+    } finally {
+      button.removeAttribute('aria-disabled');
+    }
   });
 }
 
@@ -2099,6 +2203,8 @@ function renderTestWorlds() {
 
   const buildRow = (world, isBound) => {
     const selected = world.levelId === state.test.worldId;
+    // 导出态挂 state（见 state.test.exportingLevelId 的注释）：每行只禁用自己那一个按钮
+    const exporting = state.test.exportingLevelId === world.levelId;
 
     const row = el('div', {
       class: `subrow${selected ? ' selected' : ''}`,
@@ -2118,10 +2224,15 @@ function renderTestWorlds() {
       el('span', { class: 'subrow-trail' }, [
         el('button', {
           class: 'icon-btn sm',
-          title: '导出世界',
+          // 导出中换文案而不是只说「导出世界」：用户点了之后必须看到点反应。
+          // 常态的 title 提前交代产物是「存档目录副本」：产物名虽以 .mcworld 结尾，
+          // 但它是个目录而非压缩包，提前说清才不会让人按扩展名去双击导入。
+          title: exporting ? '正在导出，请稍候' : '导出世界（导出结果为存档目录副本）',
+          // 未导出时传 undefined 让 el() 完全跳过该属性，不写 aria-disabled="false"
+          'aria-disabled': exporting ? 'true' : undefined,
           onclick: (event) => {
             event.stopPropagation();
-            toast(`正在导出 ${world.displayName}`);
+            exportWorld(world);
           }
         }, [icon('#i-export')])
       ])
@@ -2179,6 +2290,53 @@ function renderTestWorlds() {
       onclick: () => openWorldModal()
     }, [icon('#i-plus'), '新建世界'])
   );
+}
+
+/**
+ * 导出单个存档到用户选择的目录。
+ *
+ * 完整链路（三段都在外部契约内，前端只负责串起来）：
+ *   1. window.mcdev.dialog.selectDirectory  → 主进程 showOpenDialog，返回目录或 null
+ *   2. api.exportWorld(levelId, targetDir)  → core.invoke('world.export') →
+ *      内核 world.rs export_world() 把整个存档目录复制成 <targetDir>/<levelId>.mcworld
+ *   3. 内核返回 { path }，界面用它告诉用户产物到底落在哪
+ *
+ * **产物语义（必须在文案里说准）**：内核产出的是**目录副本**，名字虽以
+ * `.mcworld` 结尾，但它不是压缩包——基岩版的 .mcworld 习惯上是 zip 文件，
+ * 而这里是个文件夹。用户若照着扩展名去「双击导入」会失败，所以：
+ *   - 按钮 title 提前说明「导出结果为存档目录副本」；
+ *   - 成功提示明确写「存档目录，非压缩包」，并指出可直接替换到
+ *     minecraftWorlds 下使用（这才是目录副本的正确用法）。
+ * 不能为了顺口把它说成压缩包，那是撒谎。
+ *
+ * targetDir 是**目录**：文件名由内核按 levelId 生成，前端不拼路径，
+ * 免得两边各有一套命名规则后互相覆盖。
+ */
+async function exportWorld(world) {
+  // 同一时间只允许一个导出：内核是逐个复制目录，并发导出同一存档会互相删对方的目标
+  if (state.test.exportingLevelId) return;
+
+  let dir;
+  try {
+    dir = await window.mcdev.dialog.selectDirectory({ title: '选择世界导出目录' });
+  } catch (error) {
+    toast(humanError(error), 'error');
+    return;
+  }
+  if (!dir) return; // 用户取消，不提示
+
+  state.test.exportingLevelId = world.levelId;
+  renderTestWorlds();
+
+  try {
+    const result = await api.exportWorld(world.levelId, dir);
+    toast(`「${world.displayName}」已导出到 ${result.path}（存档目录，非压缩包）`);
+  } catch (error) {
+    toast(describeError(error), 'error');
+  } finally {
+    state.test.exportingLevelId = null;
+    renderTestWorlds();
+  }
 }
 
 function renderTestMods() {
@@ -2507,6 +2665,31 @@ function newLevelId() {
   return `mcdev_test_${hex}`;
 }
 
+/**
+ * 打开「新建世界」弹窗。
+ *
+ * 关于 PRD §7「其继承开发测试 Modal 的尺寸和位置，并且覆盖于开发测试 Modal 上」：
+ *
+ *   **尺寸**：两者都是 `.modal.wide`（520px），由同一个 class 保证，不是各写一个宽度。
+ *   **覆盖**：`#modal-world` 所在的 `.overlay.lv2` z-index 120，开测弹窗是 100，
+ *           世界弹窗必然压在开测弹窗之上。
+ *   **位置**：**不需要任何 JS 定位**。两个 overlay 都是 `position: fixed; inset: 0`
+ *           加 `display: flex; align-items: center; justify-content: center`，
+ *           即「在同一个视口矩形里居中」。宽度相同（520px）时，
+ *           水平位置与垂直中心线天然重合，多写一段 getBoundingClientRect +
+ *           内联 left/top 只是把浏览器的居中算法抄一遍，还引入了
+ *           「窗口 resize 后内联像素值过期」的新 bug。
+ *
+ * 实测（真实 Electron 45.4.1，视口 1320×860，两个弹窗同时打开）：
+ *   test  : left=400, centerX=660, centerY=429.99, width=520
+ *   world : left=400, centerX=660, centerY=430.00, width=520
+ *   → left / centerX / width 差均为 0，centerY 差 0.01px（亚像素舍入）
+ *   → top 差 49.19px 是「垂直居中」的必然结果，不是位置没继承：
+ *      world 高度 606.16、test 高度 704.52，高度差 98.36 的一半正是 49.18。
+ *      两者共用同一条中心线；若真按 top 强制对齐，矮的那个就会偏离中心。
+ *
+ * 结论：位置已自然重合，这里保持纯 CSS 居中，不加内联样式，因此关闭时也无需清理。
+ */
 function openWorldModal() {
   const project = state.projects.find((item) => item.id === state.test.projectId);
   $('#mwName').value = project ? `${project.displayName}开发测试` : '开发测试';
@@ -2520,6 +2703,7 @@ function openWorldModal() {
   $('#mwBonus').checked = false;
   $('#mwLevelId').value = newLevelId();
 
+  // 朴素的 openOverlay：不写任何内联定位（见上方注释的实测依据）
   openOverlay('modal-world');
 }
 
@@ -2681,17 +2865,7 @@ function initImportModal() {
 
       // 重新拉取列表，确保与内核一致
       const games = await api.listGames();
-      state.games = games.map((g) => ({
-        id: g.id,
-        version: g.version,
-        path: g.path,
-        clientType: g.clientType,
-        engines: g.engines || ['opengl'],
-        status: g.status,
-        addedAt: g.addedAt,
-        default: Boolean(g.default),
-        fileCount: g.fileCount || 0
-      }));
+      state.games = mapGames(games);
 
       closeOverlay('modal-import');
       renderGames();
@@ -3426,7 +3600,10 @@ function initDownloadOrb() {
 
 /** 安装完成：关弹窗、刷新游戏列表 */
 async function finishDownload() {
-  toast('游戏已安装完成', 'success');
+  // 措辞必须体现「已进入游戏列表」：内核在 download.commit 里会顺带登记版本
+  // （见 route.rs 的 register_installed_game），用户不需要再手动导入一遍。
+  // 若这里只说「安装完成」，用户仍会去点「导入游戏」，等于把已经完成的事再做一次。
+  toast('游戏已安装并加入游戏列表', 'success');
 
   // 注意：**不在这里退订**。订阅是全局唯一的，退订后下一次下载就收不到进度。
   // 终态清理只做「收起悬浮球与面板」。
@@ -3438,17 +3615,7 @@ async function finishDownload() {
 
   try {
     const games = await api.listGames();
-    state.games = games.map((g) => ({
-      id: g.id,
-      version: g.version,
-      path: g.path,
-      clientType: g.clientType,
-      engines: g.engines || ['opengl'],
-      status: g.status,
-      addedAt: g.addedAt,
-      default: Boolean(g.default),
-      fileCount: g.fileCount || 0
-    }));
+    state.games = mapGames(games);
     renderGames();
     renderHome();
     syncSettings();
@@ -4658,17 +4825,7 @@ async function loadFromCore() {
     applyTheme(state.config.theme);
     applyMotionPreference(state.config.reduceMotion);
 
-    state.games = games.map((g) => ({
-      id: g.id,
-      version: g.version,
-      path: g.path,
-      clientType: g.clientType,
-      engines: g.engines || ['opengl'],
-      status: g.status,
-      addedAt: g.addedAt,
-      default: Boolean(g.default),
-      fileCount: g.fileCount || 0
-    }));
+    state.games = mapGames(games);
 
     state.projects = projects.map((p) => ({
       id: p.id,

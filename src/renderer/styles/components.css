@@ -184,6 +184,25 @@
   background: var(--accent-soft);
 }
 
+/*
+ * 图标按钮的「进行中/不可用」态。
+ *
+ * 用途例：世界导出期间要禁用该行的导出按钮，否则用户连点会对同一存档并发导出，
+ * 两边互相删对方的目标目录。透明度与 .btn[aria-disabled] 统一，全站只有一种不可用观感。
+ *
+ * 刻意**不加** pointer-events: none：
+ *   1. 这类图标按钮常带 [data-tip]（例如首页「开发者数据」的刷新按钮在请求期间
+ *      就会被打上 aria-disabled），关掉指针事件会让 tooltip 永远不触发，
+ *      用户只看到一个点不动又没解释的灰图标；
+ *   2. world 导出按钮自身带 title，也用鼠标悬停显示。
+ * 真正的「不许重复执行」由业务函数里的守卫负责（exportWorld 开头的
+ * exportingLevelId 判断），不依赖 CSS 挡点击。
+ */
+.icon-btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* ---------- 徽标 / 状态 ---------- */
 .badge {
   display: inline-flex;
@@ -1137,6 +1156,25 @@
 
 .ctx-item.danger svg {
   opacity: 0.85;
+}
+
+/*
+ * 诚实禁用（功能未实现）的菜单项。
+ *
+ * 刻意**不用** pointer-events: none：那会让元素收不到 mouseover，
+ * 挂在它身上的 [data-tip] tooltip 就永远不弹，用户只看到一个点不动、
+ * 又没有任何解释的灰条——比不禁用更糟。这里放行指针事件，
+ * 由点击处理器按 aria-disabled 拦截，鼠标样式给 default 暗示不可点。
+ * 透明度与 .btn[aria-disabled] 保持一致，全站只有一种「不可用」观感。
+ */
+.ctx-item[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 禁用项不响应 hover 底色：hover 是「可以点」的强暗示 */
+.ctx-item[aria-disabled="true"]:hover {
+  background: transparent;
 }
 
 .ctx-sep {

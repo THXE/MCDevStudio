@@ -93,6 +93,12 @@
 
 </div>
 
+<!-- 通知条宿主：ui.js 的 toast() 用 getElementById('toasts') 取容器，
+     主窗口有这个元素而日志窗一直没有，导致日志窗里所有提示（清屏、噪音过滤、
+     保存成功/失败）都被静默丢弃——点了按钮界面上什么反馈都没有。
+     样式与主窗口共用 components.css 的 .toasts（position: fixed），无需额外规则。 -->
+<div class="toasts" id="toasts"></div>
+
 <script type="module" src="./log.js"></script>
 </body>
 </html>

@@ -400,11 +400,89 @@ function initToolbar() {
     toast('已清屏');
   });
 
-  $('#btnSave').addEventListener('click', () => {
-    toast('保存日志依赖 sidecar 的 log.save');
-  });
+  $('#btnSave').addEventListener('click', saveLog);
 
   $('#btnFilter').classList.add('active');
+}
+
+/**
+ * 保存当前日志到用户选定的文件。
+ *
+ * 渲染进程开着 contextIsolation、没有 fs，所以必须分两步：
+ *   1. window.mcdev.dialog.saveFile() —— 只弹保存对话框，返回绝对路径或 null
+ *   2. window.mcdev.file.writeText()  —— 主进程按 UTF-8 真正写盘
+ * 两步缺一不可：只做第一步会「选完路径什么都没写」，正是本轮要消灭的假实现。
+ *
+ * 保存内容取 state.lines（完整缓冲，上限 10000 行），而不是当前筛选后的可见行：
+ * 用户点「保存」的意图是留档，把「错误」页签下保存成只剩错误行，会静默丢数据。
+ * 行格式与界面上看到的一致（时间 来源 正文），来源用 STDOUT / STDERR / MOD / SYS。
+ */
+async function saveLog() {
+  if (state.lines.length === 0) {
+    toast('还没有日志可保存', 'error');
+    return;
+  }
+
+  const button = $('#btnSave');
+  button.setAttribute('aria-disabled', 'true');
+
+  try {
+    const stamp = timestampForFileName();
+    const target = await window.mcdev.dialog.saveFile({
+      title: '保存日志',
+      defaultName: `mcdev-log-${stamp}.txt`,
+      filters: [
+        { name: '文本文件', extensions: ['txt'] },
+        { name: '所有文件', extensions: ['*'] }
+      ]
+    });
+    // 用户取消：不写盘、不提示。取消不是错误，弹提示只会打扰。
+    if (!target) return;
+
+    const result = await window.mcdev.file.writeText({
+      path: target,
+      content: formatLogText()
+    });
+
+    toast(`日志已保存（${state.lines.length.toLocaleString('zh-CN')} 行，${formatKb(result.bytes)}）`);
+  } catch (error) {
+    toast(error && error.message ? error.message : '保存失败', 'error');
+  } finally {
+    button.removeAttribute('aria-disabled');
+  }
+}
+
+/** 文件名时间戳：2026-11-29-144012，无空格无冒号，Windows 文件名合法 */
+function timestampForFileName(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+  );
+}
+
+/** 把行模型拼成纯文本：每行「时间 来源 正文」，头部带一段来源说明 */
+function formatLogText() {
+  const header = [
+    `MCDevStudio 测试日志（导出 ${timestampForFileName()}）`,
+    `共 ${state.lines.length} 行${state.dropped > 0 ? `，此前已丢弃 ${state.dropped} 行` : ''}`,
+    '─'.repeat(48),
+    ''
+  ];
+
+  const body = state.lines.map((line) => {
+    const source = SOURCE_LABEL[line.source] || line.source;
+    return `${line.time} ${source} ${line.text}`;
+  });
+
+  return header.concat(body).join('\r\n') + '\r\n';
+}
+
+/** 主进程回的是字节数，落到界面用 KB 更直观（日志文件不会到 MB 级） */
+function formatKb(bytes) {
+  const kb = Number(bytes) / 1024;
+  if (!Number.isFinite(kb) || kb < 1) return '小于 1 KB';
+  return `${kb.toFixed(1)} KB`;
 }
 
 /* ---------- 窗口控制 ---------- */

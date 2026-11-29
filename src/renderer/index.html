@@ -615,9 +615,16 @@
 <div class="ctxmenu" id="ctxmenu" hidden>
   <button class="ctx-item" data-act="config"><svg><use href="#i-sliders" /></svg>配置</button>
   <button class="ctx-item" data-act="folder"><svg><use href="#i-folder" /></svg>打开目录</button>
-  <button class="ctx-item" data-act="vscode"><svg><use href="#i-code" /></svg>通过 VSCode 打开</button>
-  <button class="ctx-item" data-act="export"><svg><use href="#i-export" /></svg>导出</button>
-  <button class="ctx-item" data-act="copy"><svg><use href="#i-copy" /></svg>复制</button>
+  <!-- 下面三项是诚实禁用：点了不做任何事，靠 data-tip 说明原因。
+       禁用样式**不能**用 pointer-events:none——那样连 mouseover 都收不到，
+       tooltip 就永远不弹，等于「点了没反应也没解释」。改为降透明度 +
+       默认光标，并在点击处理器里拦截。 -->
+  <button class="ctx-item" data-act="vscode" aria-disabled="true"
+          data-tip="用 VSCode 打开规划中，当前请用「打开目录」"><svg><use href="#i-code" /></svg>通过 VSCode 打开</button>
+  <button class="ctx-item" data-act="export" aria-disabled="true"
+          data-tip="项目导出规划中，暂未实现"><svg><use href="#i-export" /></svg>导出</button>
+  <button class="ctx-item" data-act="copy" aria-disabled="true"
+          data-tip="复制项目规划中，暂未实现"><svg><use href="#i-copy" /></svg>复制</button>
   <div class="ctx-sep"></div>
   <button class="ctx-item" data-act="pin"><svg><use href="#i-pin" /></svg><span class="ctx-label">置顶</span></button>
   <button class="ctx-item" data-act="remove"><svg><use href="#i-minus" /></svg>移除</button>
@@ -905,7 +912,7 @@
 
 <!-- ================= 新建世界（覆盖于开发测试之上） ================= -->
 <div class="overlay lv2" id="modal-world" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
     <div class="modal-head">
       <h2 id="mwTitle">新建世界</h2>
       <button class="icon-btn" data-close aria-label="关闭"><svg><use href="#i-close" /></svg></button>
