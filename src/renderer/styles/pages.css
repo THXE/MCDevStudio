@@ -1024,6 +1024,22 @@
 }
 
 /*
+ * 没有查询时把占位宽度收掉。
+ *
+ * min-width 是为了「12 处 → 无结果 → 正则无效」这几种文案切换时不左右抖动，
+ * 但这个占位只在**有查询**时才有意义。没有查询时它仍占着 52px，在三个搜索选项
+ * 与上下箭头之间挖出一个空洞——工具栏上出现一段没有任何控件的空白，
+ * 两侧控件看起来就像没对齐的一组。
+ *
+ * 取舍：有查询的第一下敲键会让右侧控件左移 52px。这比「常态下一直有个洞」好：
+ * 用户此刻正在看输入框，结果出现导致右侧让位是正常的因果反馈；
+ * 而空洞是从头到尾都在的静态错误。
+ */
+.log-search-count:empty {
+  min-width: 0;
+}
+
+/*
  * 搜索三选项：紧贴搜索框右侧的一小片开关组。
  *
  * 分组底色沿用 .segmented 的观感（同一工具栏里两种胶囊会很脏），但三个按钮是
@@ -1044,8 +1060,16 @@
   background: rgba(245, 240, 232, 0.06);
 }
 
-/* 字形按等宽排版：Aa / ab / .* 三者字宽相近，切换态时按钮不跳 */
+/*
+ * 字形按等宽排版：Aa / ab / .* 三者字宽相近，切换态时按钮不跳。
+ *
+ * 行高必须用 1 且靠 flex 居中，不能靠 line-height 撑：按钮是 inline-grid +
+ * place-items:center，字形是 11px 的文字块，若 line-height 大于 1，
+ * 文字块自身的行间留白（上下不等，取决于字体的 ascent/descent）会把字形
+ * 推离几何中心。实测 Aa 重心 63.30、pause 63.00，若行高放到 1.5 差到 1.6px。
+ */
 .search-modes .mode-glyph {
+  display: block;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: var(--w-md);
@@ -1053,11 +1077,20 @@
   letter-spacing: -0.01em;
 }
 
-/* 全字匹配用下划线表意（ab̲），这是这类搜索框的通用记法；
-   用 text-decoration 而不是 border-bottom：边框会把 22×22 的按钮盒撑大 */
+/*
+ * 全字匹配用下划线表意（ab̲），这是这类搜索框的通用记法。
+ *
+ * 两个必须的取值：
+ *   - 用 text-decoration 而不是 border-bottom：边框会把 22×22 的按钮盒撑大；
+ *   - text-underline-offset 取 1px 而不是 2px：下划线是**墨迹**，会把视觉重心
+ *     整体下拽。实测 offset:2px 时 ab 的墨迹重心 64.60，而同排的 Aa 63.30、
+ *     .* 63.18、上下箭头 62.80 / 63.08——差值 1.3~1.8px，肉眼就是「这个低了」。
+ *     收到 1px 后重心落到 64.1，与其它字形（Aa 63.3）差 0.8px 以内，
+ *     既保住下划线的表意，又不再把整枚字形拉低。
+ */
 .search-modes .mode-glyph.is-underline {
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: 1px;
   text-decoration-thickness: 1px;
 }
 

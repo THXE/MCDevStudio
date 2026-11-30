@@ -16,8 +16,13 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-terminal" viewBox="0 0 16 16"><rect x="2.2" y="3.1" width="11.6" height="9.8" rx="1.4"/><path d="M4.9 6.4 6.6 8l-1.7 1.6M8.1 9.9h3"/></symbol>
   <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7.2" cy="7.2" r="3.9"/><path d="M10.2 10.2 13.4 13.4"/></symbol>
-  <symbol id="i-chevron-up" viewBox="0 0 16 16"><path d="M4.4 9.6 8 6l3.6 3.6"/></symbol>
-  <symbol id="i-chevron-down" viewBox="0 0 16 16"><path d="M4.4 6.4 8 10l3.6-3.6"/></symbol>
+  <!-- 上下箭头必须关于 viewBox 中心对称：两者是一对，只要一个偏高/偏低就会被眼睛抓到。
+       原路径的墨迹范围分别是 y=6..9.6（中心 7.8）与 y=6.4..10（中心 8.2），
+       在 viewBox 16 里各自偏离几何中心 8 达 ±0.2，13px 渲染下相差 0.33px——
+       绝对值小，但「成对图标不一致」属于一定会被注意到的对齐缺陷。
+       统一改成 6.2..9.8（中心正好 8），两枚对称，也不改变箭头大小与夹角。 -->
+  <symbol id="i-chevron-up" viewBox="0 0 16 16"><path d="M4.4 9.8 8 6.2l3.6 3.6"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 16 16"><path d="M4.4 6.2 8 9.8l3.6-3.6"/></symbol>
   <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.6 4.6l6.8 6.8M11.4 4.6l-6.8 6.8"/></symbol>
   <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3.4 8h9.2"/></symbol>
   <symbol id="i-square" viewBox="0 0 16 16"><rect x="3.4" y="3.4" width="9.2" height="9.2" rx="1.1"/></symbol>

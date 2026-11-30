@@ -112,6 +112,20 @@
     modesGap <= toolbarGap + 1 &&
     barOrder.indexOf(modesGroup) === barOrder.indexOf(searchBox) + 1;
 
+  // 场景 8b：**无查询时**，开关组与上下箭头之间不能有被空计数槽撑开的大洞。
+  //
+  // 这是一条真实回归：.log-search-count 带 min-width:52px 是为了文案切换时不抖动，
+  // 但它空着时仍占位，于是工具栏上出现一段 68px 没有任何控件的空白——两侧控件
+  // 看起来就像两组不相关的东西（用户报「图标未对齐」报的就是这个）。
+  // 空态必须把占位收掉（.log-search-count:empty { min-width: 0 }）。
+  //
+  // 用「.*」按钮右边到「上箭头」按钮左边的距离量：这里本来就是 gap + 空计数槽，
+  // 允许到 2×gap 是因为计数区有一点点内禀宽度；超过就说明空槽又被撑开了。
+  const regexBtnRect = optRegex.getBoundingClientRect();
+  const prevBtnRect = document.getElementById('searchPrev').getBoundingClientRect();
+  const emptyGap = Math.round(prevBtnRect.left - regexBtnRect.right);
+  const noEmptyGapWhenIdle = emptyGap <= toolbarGap * 2 + 2;
+
   // 场景 9：先量一遍工具栏的**固定项合计**（不含可伸缩的搜索框），作为报告值；
   // 真正的最小宽度断言在场景 10 用真实 640px 布局量，不靠这个数学值。
   const cs = getComputedStyle(bar);
@@ -180,6 +194,7 @@
       toolbarRows,
       searchInputWidth,
       modesGap,
+      emptyGap,
       narrowBarWidth,
       narrowSearchWidth,
       narrowToggleWidths
@@ -215,6 +230,8 @@
       togglesSitRightOfSearchBox: togglesRightOfSearch && togglesInsideBar,
       // 开关组紧贴搜索框（间隔不超过工具栏 gap），顺序是 搜索框 → 开关组 → 计数 → 箭头
       modesAdjacentToSearch,
+      // 无查询时开关组与上下箭头之间没有被空计数槽撑开的洞
+      noEmptyGapWhenIdle: noEmptyGapWhenIdle,
       // 默认 980px 宽度下工具栏仍是单行（新增三个选项没把布局撑成两行）
       toolbarStaysSingleRow: toolbarRows === 1,
       // 默认宽度下不横向溢出，且搜索框实际渲染宽度足够看见输入内容
