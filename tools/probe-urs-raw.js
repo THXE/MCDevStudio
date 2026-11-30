@@ -13,8 +13,8 @@
  *   不带参数时用随机假账号，只会得到业务错误，不会产生任何真实登录。
  */
 
-const urs = require('../src/main/urs');
-const crypto = require('../src/main/crypto');
+const urs = require('../src/main/auth/urs');
+const crypto = require('../src/main/crypto/crypto');
 
 const email = process.argv[2] || `mcdevstudio-probe-${Date.now()}@163.com`;
 const password = process.argv[3] || 'Not-A-Real-Password-5f2b';

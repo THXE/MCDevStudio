@@ -21,7 +21,7 @@
 
 const http = require('node:http');
 
-const devstats = require('../src/main/devstats');
+const devstats = require('../src/main/devstats/devstats');
 
 let passed = 0;
 const failures = [];
@@ -102,7 +102,7 @@ function startTestServer(handler) {
 function testExports() {
   console.log('\n[1] 模块加载与导出面');
 
-  ok(typeof devstats.fetchOverview === 'function', 'require src/main/devstats.js 正常');
+  ok(typeof devstats.fetchOverview === 'function', 'require src/main/devstats/devstats.js 正常');
   ok(
     devstats.OVERVIEW_PATH === '/data_analysis/overview/',
     `OVERVIEW_PATH = ${devstats.OVERVIEW_PATH}`

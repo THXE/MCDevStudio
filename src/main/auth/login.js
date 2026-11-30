@@ -36,7 +36,7 @@ const {
   CAPTCHA_ACCEPTED_RETURNS,
   DEVELOPER_LOGIN_OK_STATUS
 } = require('./urs');
-const { createProtocolError, solveVdfPower } = require('./crypto');
+const { createProtocolError, solveVdfPower } = require('../crypto/crypto');
 
 /** 会话载荷版本（契约 2.8） */
 const SESSION_VERSION = 1;

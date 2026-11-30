@@ -963,18 +963,16 @@ async function writeJsonAtomic(filePath, value) {
 
 /** 元数据六字段（契约 3.10） */
 function buildGameMetadata(meta) {
-  const {
-    version,
-    patchMd5,
-    architecture = 'unknown',
-    channels = [],
-    clientType = 'opengl',
-  } = meta || {};
+  const source = meta || {};
+  // 内核 build_metadata 同时接受 camelCase 与 snake_case，这里保持一致：
+  // 调用方传任一形式都不会把 patch_md5 / client_type 写空。
+  const patchMd5 = source.patchMd5 || source.patch_md5 || '';
+  const clientType = source.clientType || source.client_type || 'opengl';
   return {
-    version: version || '',
-    patch_md5: patchMd5 || '',
-    architecture,
-    channels: Array.isArray(channels) ? channels.slice() : [],
+    version: source.version || '',
+    patch_md5: patchMd5,
+    architecture: source.architecture || 'unknown',
+    channels: Array.isArray(source.channels) ? source.channels.slice() : [],
     client_type: clientType,
     installed_at: new Date().toISOString(),
   };

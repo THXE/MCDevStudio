@@ -22,6 +22,19 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
+/**
+ * 内核 `download.check` 的整体超时。
+ *
+ * 校验是内核后台线程做的逐文件 MD5，结果只靠 `download.check.*` 通知或内核
+ * 退出来兑现。若内核线程卡死、通知丢失且进程不退出，Promise 会永不 settle，
+ * 安装流程永久挂起且监听器泄漏。这里给一个有上限的兜底：超时即按失败处理，
+ * 由 installer 清暂存区并走错误路径。
+ *
+ * 取值 30 分钟：大游戏包逐文件 MD5 在慢盘上也可能较久，给足余量；
+ * 但必须有上限，不能让界面无限等待。
+ */
+const KERNEL_CHECK_TIMEOUT_MS = 30 * 60 * 1000;
+
 /* ============================================================
    懒加载依赖
    各模块由不同实现者交付，缺失时不能拖垮整个主进程启动：
@@ -394,7 +407,7 @@ function registerAuthAndDownloadIpc(ctx) {
       if (!captcha || !captchaWindow) {
         throw new Error('安全验证窗口不可用，暂时无法完成风控验证');
       }
-      authState.challenge = { cancelled: false };
+      authState.challenge = {};
       setAuthState('challenge', { user: authState.user });
       // 通知 auth:login 立刻返回，让界面切到「等待安全验证」
       raiseChallengeSignal();
@@ -488,10 +501,9 @@ function registerAuthAndDownloadIpc(ctx) {
     // 顺序很重要：先关验证窗口，让 startCaptcha 以 cancelled 结算，
     // 442/447 的等待链才会继续往下走并抛 AUTH_CANCELLED，
     // 由上面的 catch 把状态从 challenge 复位。
-    if (captchaWindow && typeof captchaWindow.cancelCaptcha === 'function') {
-      captchaWindow.cancelCaptcha();
+    if (captchaWindow && typeof captchaWindow.closeCaptchaWindow === 'function') {
+      captchaWindow.closeCaptchaWindow();
     }
-    if (authState.challenge) authState.challenge.cancelled = true;
 
     // 等待登录链路自己收敛（最多 2 秒），这样调用方拿到的状态是最终态，
     // 而不是刚点「取消」、状态还停在 challenge 的中间态。
@@ -578,6 +590,11 @@ function registerAuthAndDownloadIpc(ctx) {
     if (!version) throw new Error('请选择游戏版本');
     if (!root) throw new Error('请先选择下载目录');
 
+    // 先同步占位 running，再做任何 await：否则两次并发 download:start 可在
+    // 目录预检的 await 处交错，双双通过上面的 running 检查，产生两个并发
+    // 安装任务，破坏「单任务」约束。预检失败时由 catch 复位。
+    downloadState.running = version;
+
     // 关键顺序修正：
     // 取消控制器必须**在任何网络请求之前**建立并把 running 置位。
     //
@@ -602,7 +619,6 @@ function registerAuthAndDownloadIpc(ctx) {
       await checkDownloadRoot(root);
 
       control = new downloader.DownloadControl();
-      downloadState.running = version;
       downloadState.cancel = () => control.cancel();
 
       // 一旦用户在此之前点了取消，后续每一步都要能停下来
@@ -765,7 +781,31 @@ function registerAuthAndDownloadIpc(ctx) {
 
     const kernelCommit = async (stageDir, destination) => {
       const core = ctx.getCoreClient();
-      if (!core) return installer.defaultCommit(stageDir, destination);
+
+      // 内核不可用或未实现 download.commit 时走本地 rename 降级。
+      // 此时 installer 因 commitHandlesMetadata=true 不会写元数据，而
+      // defaultCommit 只做 rename——若不补写，目标目录会既无 patch.json
+      // 也无 .mcdev-game.json 却仍返回 installed，属「假装成功」。
+      const writeStageMetadata = async () => {
+        const meta = {
+          version,
+          patchMd5: target.patchMd5,
+          architecture: target.architecture || 'unknown',
+          channels: target.channels || [],
+          clientType: target.clientType || 'opengl'
+        };
+        await fs.promises.writeFile(
+          path.join(stageDir, installer.PATCH_NAME),
+          patchText,
+          'utf8'
+        );
+        await installer.writeGameMetadata(stageDir, meta);
+      };
+
+      if (!core) {
+        await writeStageMetadata();
+        return installer.defaultCommit(stageDir, destination);
+      }
       try {
         const result = await core.invoke('download.commit', {
           stage: stageDir,
@@ -789,6 +829,7 @@ function registerAuthAndDownloadIpc(ctx) {
       } catch (error) {
         // 内核还是旧版本（未实现该方法）时不能把下载卡死，退回本地 rename
         if (error && /未实现的方法/.test(error.message || '')) {
+          await writeStageMetadata();
           return installer.defaultCommit(stageDir, destination);
         }
         throw error;
@@ -881,10 +922,12 @@ function registerAuthAndDownloadIpc(ctx) {
 
     return new Promise((resolve, reject) => {
       let settled = false;
+      let timeoutTimer = null;
       const cleanup = () => {
         core.removeListener('notification', onNotification);
         core.removeListener('exit', onExit);
         if (poll) clearInterval(poll);
+        if (timeoutTimer) clearTimeout(timeoutTimer);
       };
       const settle = (fn, value) => {
         if (settled) return;
@@ -928,6 +971,17 @@ function registerAuthAndDownloadIpc(ctx) {
           settle(reject, new downloader.DownloadCancelledError());
         }
       }, 200);
+      // 整体超时兜底：内核线程卡死、通知丢失且进程不退出时，
+      // 不能让 Promise 永不 settle（否则安装永久挂起、监听器泄漏）。
+      timeoutTimer = setTimeout(() => {
+        settle(
+          reject,
+          new installer.InstallError(
+            '内核校验超时未返回结果，请重试或检查内核进程状态',
+            'GAME_IO'
+          )
+        );
+      }, KERNEL_CHECK_TIMEOUT_MS);
       core.on('notification', onNotification);
       core.on('exit', onExit);
       // 先挂监听再发起：内核线程可能在响应返回前就发第一条 0% 进度，
@@ -1042,8 +1096,8 @@ function registerAuthAndDownloadIpc(ctx) {
 
   return {
     dispose() {
-      if (captchaWindow && typeof captchaWindow.cancelCaptcha === 'function') {
-        captchaWindow.cancelCaptcha();
+      if (captchaWindow && typeof captchaWindow.closeCaptchaWindow === 'function') {
+        captchaWindow.closeCaptchaWindow();
       }
       if (downloadState.cancel) downloadState.cancel();
       // 摘掉 ready 监听：本层被重新装配时（自测脚本会重复 register），

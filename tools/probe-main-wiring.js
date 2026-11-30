@@ -18,15 +18,15 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 
 const modules = [
-  'src/main/crypto.js',
-  'src/main/urs.js',
-  'src/main/login.js',
-  'src/main/session-store.js',
-  'src/main/mcs.js',
-  'src/main/downloader.js',
-  'src/main/installer.js',
-  'src/main/devstats.js',
-  'src/main/template-ipc.js'
+  'src/main/crypto/crypto.js',
+  'src/main/auth/urs.js',
+  'src/main/auth/login.js',
+  'src/main/auth/session-store.js',
+  'src/main/download/mcs.js',
+  'src/main/download/downloader.js',
+  'src/main/download/installer.js',
+  'src/main/devstats/devstats.js',
+  'src/main/template/template-ipc.js'
 ];
 
 let failures = 0;
@@ -49,7 +49,7 @@ for (const relative of modules) {
 }
 
 // captcha.js 的顶层不应依赖 electron，否则纯 Node 单测跑不了
-const captchaSource = fs.readFileSync(path.join(root, 'src/main/captcha.js'), 'utf8');
+const captchaSource = fs.readFileSync(path.join(root, 'src/main/auth/captcha.js'), 'utf8');
 const topLevel = captchaSource.split('function startCaptchaServer')[0];
 if (/require\(\s*['"]electron['"]\s*\)/.test(topLevel)) {
   console.error('✗ captcha.js 顶层 require 了 electron');
@@ -59,7 +59,7 @@ if (/require\(\s*['"]electron['"]\s*\)/.test(topLevel)) {
 }
 
 // 接线层在纯 Node 下会因 require electron 失败，这里只做源码层检查
-const ipcSource = fs.readFileSync(path.join(root, 'src/main/ipc-auth.js'), 'utf8');
+const ipcSource = fs.readFileSync(path.join(root, 'src/main/auth/ipc-auth.js'), 'utf8');
 const wiring = [
   ['registerAuthAndDownloadIpc', /function registerAuthAndDownloadIpc/],
   ['auth:status', /'auth:status'/],
@@ -81,7 +81,7 @@ for (const [label, pattern] of wiring) {
 }
 
 // 模板接线层：六个通道必须齐全（契约见 docs/模板系统.md 第五节）
-const templateSource = fs.readFileSync(path.join(root, 'src/main/template-ipc.js'), 'utf8');
+const templateSource = fs.readFileSync(path.join(root, 'src/main/template/template-ipc.js'), 'utf8');
 const templateWiring = [
   ['registerTemplateIpc', /function registerTemplateIpc/],
   ['template:list', /'template:list'/],

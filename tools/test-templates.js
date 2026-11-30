@@ -267,7 +267,7 @@ function unzipToStaging(label, zipBuffer) {
   const staging = path.join(stagingRoot, `${label}-out`);
   fs.mkdirSync(staging, { recursive: true });
 
-  const installer = require('../src/main/installer.js');
+  const installer = require('../src/main/download/installer.js');
   return installer.extractZip(zipPath, staging, {}).then(() => staging);
 }
 

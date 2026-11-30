@@ -37,10 +37,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const cryptoModule = require('../src/main/crypto.js');
-const urs = require('../src/main/urs.js');
-const login = require('../src/main/login.js');
-const sessionStore = require('../src/main/session-store.js');
+const cryptoModule = require('../src/main/crypto/crypto.js');
+const urs = require('../src/main/auth/urs.js');
+const login = require('../src/main/auth/login.js');
+const sessionStore = require('../src/main/auth/session-store.js');
 
 /* ============================================================
    迷你测试框架

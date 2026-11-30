@@ -27,9 +27,9 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const http = require('node:http');
 
-const installer = require('../src/main/installer');
-const mcs = require('../src/main/mcs');
-const downloader = require('../src/main/downloader');
+const installer = require('../src/main/download/installer');
+const mcs = require('../src/main/download/mcs');
+const downloader = require('../src/main/download/downloader');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const TMP_ROOT = path.join(os.tmpdir(), `mcdev-test-download-${process.pid}-${Date.now()}`);
@@ -1409,9 +1409,9 @@ async function main() {
   try {
     // 模块可 require 自检
     console.log('\n[0] 模块加载');
-    ok(typeof installer.installGame === 'function', 'require src/main/installer.js 正常');
-    ok(typeof mcs.McsClient === 'function', 'require src/main/mcs.js 正常');
-    ok(typeof downloader.downloadManaged === 'function', 'require src/main/downloader.js 正常');
+    ok(typeof installer.installGame === 'function', 'require src/main/download/installer.js 正常');
+    ok(typeof mcs.McsClient === 'function', 'require src/main/download/mcs.js 正常');
+    ok(typeof downloader.downloadManaged === 'function', 'require src/main/download/downloader.js 正常');
 
     await testZipBuilder();
     await testSafeArchivePath();

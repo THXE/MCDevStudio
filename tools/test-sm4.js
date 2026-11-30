@@ -16,7 +16,7 @@
  */
 
 const crypto = require('node:crypto');
-const sm4 = require('../src/main/sm4');
+const sm4 = require('../src/main/crypto/sm4');
 
 let passes = 0;
 let failures = 0;

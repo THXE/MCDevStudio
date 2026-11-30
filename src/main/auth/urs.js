@@ -19,7 +19,7 @@ const https = require('node:https');
 const { URL } = require('node:url');
 const nodeCrypto = require('node:crypto');
 
-const { createProtocolError, sm4EncryptHex, rsaEncryptPassword } = require('./crypto');
+const { createProtocolError, sm4EncryptHex, rsaEncryptPassword } = require('../crypto/crypto');
 
 /* ============================================================
    2.1 常量（客户端静态常量，仅协议混淆，不是密钥保护）

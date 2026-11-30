@@ -26,8 +26,8 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 
-const installer = require('../src/main/installer');
-const downloader = require('../src/main/downloader');
+const installer = require('../src/main/download/installer');
+const downloader = require('../src/main/download/downloader');
 
 const ROOT = path.resolve(__dirname, '..');
 const CORE_EXE = path.join(ROOT, 'core', 'target', 'release', 'mcdev-core.exe');

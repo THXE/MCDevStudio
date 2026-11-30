@@ -4,9 +4,9 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron')
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn, execFileSync } = require('node:child_process');
-const { CoreClient } = require('./src/main/core-client');
-const { registerAuthAndDownloadIpc } = require('./src/main/ipc-auth');
-const { registerTemplateIpc, resolveBuiltinRoot } = require('./src/main/template-ipc');
+const { CoreClient } = require('./src/main/core/core-client');
+const { registerAuthAndDownloadIpc } = require('./src/main/auth/ipc-auth');
+const { registerTemplateIpc, resolveBuiltinRoot } = require('./src/main/template/template-ipc');
 
 const ROOT = __dirname;
 const RENDERER = path.join(ROOT, 'src', 'renderer');
@@ -956,7 +956,7 @@ function registerIpc() {
   ipcMain.handle('export:cancel', () => core.invoke('export.cancel', {}));
 
   // 登录与下载：网络与密码学全部在主进程完成（见 docs/登录与下载.md）。
-  // 本文件只做装配，通道注册与状态机在 src/main/ipc-auth.js。
+  // 本文件只做装配，通道注册与状态机在 src/main/auth/ipc-auth.js。
   authDisposer = registerAuthAndDownloadIpc({
     getMainWindow: () => mainWindow,
     getCoreClient: () => core
@@ -1439,8 +1439,8 @@ app.whenReady().then(() => {
       (async () => {
         try {
           const detect = require('./tools/probe-zip64-main');
-          const sessionStore = require('./src/main/session-store');
-          const mcs = require('./src/main/mcs');
+          const sessionStore = require('./src/main/auth/session-store');
+          const mcs = require('./src/main/download/mcs');
           const result = await detect.detectZip64({ sessionStore, mcs });
           console.log('ZIP64_DIAG ' + JSON.stringify(result, null, 2));
         } catch (error) {
@@ -1457,8 +1457,8 @@ app.whenReady().then(() => {
       (async () => {
         try {
           const verify = require('./tools/probe-realzip-main');
-          const sessionStore = require('./src/main/session-store');
-          const mcs = require('./src/main/mcs');
+          const sessionStore = require('./src/main/auth/session-store');
+          const mcs = require('./src/main/download/mcs');
           const result = await verify.verifyRealZip64({ sessionStore, mcs });
           console.log('REALZIP_DIAG ' + JSON.stringify(result, null, 2));
         } catch (error) {

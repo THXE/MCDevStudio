@@ -19,7 +19,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { createProtocolError } = require('./crypto');
+const { createProtocolError } = require('../crypto/crypto');
 
 /** 会话目录：%LOCALAPPDATA%\MCDevStudio\auth */
 const AUTH_DIR_NAME = path.join('MCDevStudio', 'auth');
@@ -403,7 +403,7 @@ function resetDefaultSessionStore() {
 
 /* ============================================================
    模块级便捷函数
-   接线层（src/main/ipc-auth.js）以模块函数方式调用，故在此暴露一组
+   接线层（src/main/auth/ipc-auth.js）以模块函数方式调用，故在此暴露一组
    绑定到默认单例的薄封装，避免调用方自己管单例生命周期。
    ============================================================ */
 
