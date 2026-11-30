@@ -54,6 +54,25 @@
       <svg><use href="#i-search" /></svg>
       <input type="text" id="logSearch" placeholder="搜索日志" aria-label="搜索日志" />
     </div>
+
+    <!-- 搜索三选项：区分大小写 / 全字匹配 / 使用正则。
+         必须**紧贴搜索框右侧**（在命中计数与上下箭头之前）：这三个选项修饰的是
+         「怎么理解输入框里的东西」，与输入框是同一个心智单元；摆到箭头后面会被
+         读成另一组独立功能。
+         三个独立开关（aria-pressed，可同时开启），不是单选；与页签筛选是 AND 关系。
+         不做成输入框内嵌图标：日志窗最小宽度 640px，内嵌会把本就不宽的可视输入区
+         再挤掉约 70px，用户几乎看不到自己敲进去的字。
+         用排版字形 Aa / ab / .* 而不是新造 SVG symbol：Aa 与带下划线的 ab 是这类
+         搜索框的通用记法，`.*` 是正则的通用记法；硬画成 path 只会失真。 -->
+    <div class="search-modes" role="group" aria-label="搜索选项">
+      <button class="icon-btn sm" id="optMatchCase" aria-pressed="false"
+              title="区分大小写" aria-label="区分大小写"><span class="mode-glyph">Aa</span></button>
+      <button class="icon-btn sm" id="optWholeWord" aria-pressed="false"
+              title="全字匹配（仅对英文单词生效）" aria-label="全字匹配"><span class="mode-glyph is-underline">ab</span></button>
+      <button class="icon-btn sm" id="optRegex" aria-pressed="false"
+              title="使用正则表达式" aria-label="使用正则表达式"><span class="mode-glyph">.*</span></button>
+    </div>
+
     <span class="log-search-count" id="searchCount"></span>
     <button class="icon-btn sm" id="searchPrev" title="上一个"><svg><use href="#i-chevron-up" /></svg></button>
     <button class="icon-btn sm" id="searchNext" title="下一个"><svg><use href="#i-chevron-down" /></svg></button>

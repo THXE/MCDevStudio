@@ -31,7 +31,17 @@ const NOISE = [
 const state = {
   lines: [],
   filter: 'all',
+  // 原始查询串（**不转小写**）：开了区分大小写就要比原始大小写，
+  // 「怎么比」全部交给 matcher，入口处绝不允许先把大小写信息破坏掉。
   query: '',
+  // 搜索三选项：与页签筛选（filter）、噪音过滤都是 AND 关系，互不覆盖
+  matchCase: false,
+  wholeWord: false,
+  useRegex: false,
+  // 本次搜索编译出的匹配器；null = 无查询或正则非法
+  matcher: null,
+  // 正则编译失败：计数区显示「正则无效」，正文一行都不显示
+  regexError: false,
   matches: [],
   matchIndex: -1,
   noiseFilter: true,
@@ -197,7 +207,10 @@ function matchesFilter(line) {
   if (state.filter === 'game' && line.channel !== 'game') return false;
   if (state.filter === 'mod' && line.channel !== 'mod') return false;
   if (state.filter === 'error' && line.kind !== 'error') return false;
-  if (state.query && !line.text.toLowerCase().includes(state.query)) return false;
+  // 有查询但没有可用匹配器 = 正则非法：如实返回「不匹配」，让正文真的空掉，
+  // 而不是假装搜索没生效去显示全部行（那样用户会以为正则被忽略了）。
+  if (state.query && !state.matcher) return false;
+  if (state.matcher && !state.matcher.test(line.text)) return false;
   return true;
 }
 
@@ -218,7 +231,7 @@ function buildRow(line) {
     el('span', { class: 'log-text', text: line.text })
   ]);
 
-  if (state.query && line.text.toLowerCase().includes(state.query)) {
+  if (state.matcher && state.matcher.test(line.text)) {
     row.classList.add('mark');
   }
 
@@ -271,24 +284,102 @@ function updateCounts() {
 
 /* ---------- 搜索 ---------- */
 
+/**
+ * 把字面量转义成正则源码。
+ *
+ * 必须自己写：全库没有现成实现，而普通模式下的查询串是**用户输入的任意文本**。
+ * 不转义的话 `[`、`(` 会让 new RegExp 当场抛 SyntaxError（搜索框一敲就空白），
+ * 而 `.`、`*`、`?` 会悄悄退化成通配符——搜 `a.txt` 匹配到 `axtxt`，
+ * 用户完全无法理解为什么。
+ */
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * 编译本次搜索的匹配器，三种选项统一折成**一个非全局 RegExp**。
+ *
+ * 为什么不再用 includes：逐行 toLowerCase().includes() 无法表达区分大小写
+ * （它在入口处就把大小写信息破坏了）、无法表达词边界，更无法表达正则。
+ *
+ * 三条硬约束：
+ *   1. **绝不带 `g` 标志**。带 g 的 RegExp.test() 会记住 lastIndex，同一行被
+ *      test 两次（matchesFilter 一遍、buildRow 一遍）结果会不一样，表现为
+ *      命中高亮随机闪断。也不加 `u`：u 会改变转义与代理对语义，在日志文本上
+ *      没有收益，反而让用户写的老式正则报错。
+ *   2. **每次搜索只编译一次**，绝不逐行 new RegExp。窗口上限 2000 行、增量轮询
+ *      500ms，逐行编译会把每次输入的可感延迟推到几十毫秒。
+ *   3. 普通/全字模式下查询串必须**先按字面量转义**再拼边界，理由见 escapeRegExp。
+ *
+ * 全字匹配只在查询串**自身首/尾是 ASCII 词字符**时才补 \b：搜 `crab_claw` 补成
+ * \bcrab_claw\b 是对的，但搜 `[inform]` 若也无条件补 \b，两侧本来就都是非词字符，
+ * 永远拼不出边界，用户只会看到「全字匹配把结果全弄没了」。
+ * 中文没有词边界（JS 的 \b 只认 [A-Za-z0-9_]），所以中文短语在全字模式下
+ * 等同子串——这是明确取舍，已写进 docs/前端规范.md 6.6.7。
+ *
+ * @param {string} raw 已 trim 的原始查询串
+ * @returns {RegExp|null} null 有两种语义，调用方必须结合 state.regexError 区分：
+ *   查询为空（不是错误）与正则非法（是错误，要让用户看见）。
+ */
+function buildMatcher(raw) {
+  if (!raw) return null;
+
+  if (state.useRegex) {
+    try {
+      return new RegExp(raw, state.matchCase ? '' : 'i');
+    } catch (error) {
+      state.regexError = true;
+      return null;
+    }
+  }
+
+  let source = escapeRegExp(raw);
+  if (state.wholeWord) {
+    const head = /^[A-Za-z0-9_]/.test(raw) ? '\\b' : '';
+    const tail = /[A-Za-z0-9_]$/.test(raw) ? '\\b' : '';
+    source = head + source + tail;
+  }
+  return new RegExp(source, state.matchCase ? '' : 'i');
+}
+
 function runSearch(query) {
-  state.query = query.trim().toLowerCase();
+  state.query = query.trim();
   state.matchIndex = -1;
   state.matches = [];
+  state.regexError = false;
+  state.matcher = buildMatcher(state.query);
 
-  if (state.query) {
+  if (state.matcher) {
     state.lines.forEach((line, index) => {
-      if (line.text.toLowerCase().includes(state.query)) state.matches.push(index);
+      if (state.matcher.test(line.text)) state.matches.push(index);
     });
   }
 
-  $('#searchCount').textContent = state.query
-    ? state.matches.length > 0
-      ? `${state.matches.length} 处`
-      : '无结果'
-    : '';
-
+  updateSearchCount();
   renderAll();
+}
+
+/**
+ * 命中计数区文案。四种状态：
+ *   ''          无查询
+ *   `N 处`      有命中
+ *   `无结果`     查询有效但零命中
+ *   `正则无效`   正则编译失败
+ *
+ * 后两者**必须**分开：都显示「无结果」时，用户无法判断是自己表达式写错了还是
+ * 日志里真的没有，只能反复改表达式瞎试。非法态同时挂 .is-invalid 转危险色，
+ * 让异常在余光里就能看出来。
+ */
+function updateSearchCount() {
+  const label = $('#searchCount');
+  label.textContent = state.regexError
+    ? '正则无效'
+    : !state.query
+      ? ''
+      : state.matches.length > 0
+        ? `${state.matches.length} 处`
+        : '无结果';
+  label.classList.toggle('is-invalid', state.regexError);
 }
 
 function jumpMatch(direction) {
@@ -957,6 +1048,22 @@ function initToolbar() {
 
   $('#searchNext').addEventListener('click', () => jumpMatch(1));
   $('#searchPrev').addEventListener('click', () => jumpMatch(-1));
+
+  // 搜索三选项：改动即刻用当前输入重跑一次搜索。
+  // 不能让用户切完开关还得再敲一遍字才生效，「设置看起来没反应」是最劝退的反馈。
+  [
+    ['#optMatchCase', 'matchCase'],
+    ['#optWholeWord', 'wholeWord'],
+    ['#optRegex', 'useRegex']
+  ].forEach(([selector, key]) => {
+    $(selector).addEventListener('click', () => {
+      state[key] = !state[key];
+      const on = state[key];
+      $(selector).setAttribute('aria-pressed', String(on));
+      $(selector).classList.toggle('active', on);
+      runSearch(search.value);
+    });
+  });
 
   // 会话切换：选中即清空窗口、只加载该会话
   $('#logSession').addEventListener('change', (event) => {

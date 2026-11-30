@@ -989,6 +989,11 @@
   display: flex;
   align-items: center;
   gap: 7px;
+  /* 允许换行：日志窗最小宽度 640px（main.js:215），工具栏固定项（会话下拉 188px +
+     页签组 + 三个搜索选项）已经吃掉 638px，不换行时搜索框会被压到 2px 宽，
+     等于把输入区弄没了。换行只在窗口被拖到很窄时发生，默认 980px 下仍是单行。 */
+  flex-wrap: wrap;
+  row-gap: 6px;
   padding: 8px 14px;
   border-bottom: 0.5px solid var(--line);
   background: var(--panel);
@@ -997,6 +1002,8 @@
 .log-toolbar .search {
   flex: 1 1 auto;
   max-width: 300px;
+  /* 收缩下限：再窄就看不见自己敲的字了，宁可让后面的控件换到第二行 */
+  min-width: 130px;
 }
 
 .log-toolbar .segmented {
@@ -1008,6 +1015,50 @@
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   min-width: 52px;
+}
+
+/*
+ * 搜索三选项：紧贴搜索框右侧的一小片开关组。
+ *
+ * 分组底色沿用 .segmented 的观感（同一工具栏里两种胶囊会很脏），但三个按钮是
+ * 各自独立的 aria-pressed 状态——可以同时开大小写与全字——不是单选，所以
+ * 不复用 [aria-selected="true"] 那块样式；开启态直接复用 .icon-btn.active。
+ */
+.search-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: var(--r-2);
+  background: rgba(32, 29, 25, 0.05);
+  flex: 0 0 auto;
+}
+
+[data-theme="dark"] .search-modes {
+  background: rgba(245, 240, 232, 0.06);
+}
+
+/* 字形按等宽排版：Aa / ab / .* 三者字宽相近，切换态时按钮不跳 */
+.search-modes .mode-glyph {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: var(--w-md);
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+/* 全字匹配用下划线表意（ab̲），这是这类搜索框的通用记法；
+   用 text-decoration 而不是 border-bottom：边框会把 22×22 的按钮盒撑大 */
+.search-modes .mode-glyph.is-underline {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+
+/* 正则编译失败的计数文案：必须与「无结果」在颜色上就能分开，
+   否则用户会把「我正则写错了」误读成「日志里确实没有」 */
+.log-search-count.is-invalid {
+  color: var(--danger);
 }
 
 .console-wrap {
