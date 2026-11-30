@@ -201,22 +201,9 @@ pub fn ensure_dir(path: &Path) -> AppResult<()> {
     Ok(())
 }
 
-/// 原子写：先写临时文件再改名，避免断电留下半个 JSON
+/// 原子写 JSON：委托给 [`atomic_io`]，保持既有调用点不变。
 pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        ensure_dir(parent)?;
-    }
-
-    let text = serde_json::to_string_pretty(value)?;
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, text.as_bytes())?;
-
-    // Windows 上 rename 覆盖已存在文件会失败，先删目标
-    if path.exists() {
-        let _ = fs::remove_file(path);
-    }
-    fs::rename(&tmp, path)?;
-    Ok(())
+    crate::atomic_io::write_json_atomic(path, value)
 }
 
 pub fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> AppResult<Option<T>> {

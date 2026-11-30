@@ -737,9 +737,20 @@ fn build_metadata(version: &str, meta: Option<&Value>) -> Value {
     })
 }
 
+/// 暂存目录前缀。与主进程 `installer` 的 `STAGE_PREFIX` 保持一致，
+/// 用于清理时判定「这确实是暂存区」而非任意目录。
+const STAGE_PREFIX: &str = ".game-install-";
+
 /// 删除暂存区（失败回滚）。已提交成功时暂存区已不存在，调用无害。
+///
+/// 只删符合暂存命名的目录：`stage` 来自 RPC 入参，属不可信输入，
+/// 直接 `remove_dir_all` 可能删除任意路径，故以命名前缀做边界校验。
 fn cleanup_stage(stage: &Path) {
-    if stage.exists() {
+    let is_stage = stage
+        .file_name()
+        .map(|n| n.to_string_lossy().starts_with(STAGE_PREFIX))
+        .unwrap_or(false);
+    if stage.exists() && is_stage {
         let _ = fs::remove_dir_all(stage);
     }
 }
@@ -765,6 +776,21 @@ pub fn commit(
     meta: Option<&Value>,
     patch_text: &str,
 ) -> AppResult<CommitReport> {
+    // RPC 入参属不可信输入：先做边界校验，避免相对路径被按内核 cwd 解析，
+    // 或暂存/安装根指向约定之外的任意位置。
+    if !stage.is_absolute() {
+        return Err(AppError::invalid(format!(
+            "暂存目录必须是绝对路径：{}",
+            stage.display()
+        )));
+    }
+    if !install_root.is_absolute() {
+        return Err(AppError::invalid(format!(
+            "安装根目录必须是绝对路径：{}",
+            install_root.display()
+        )));
+    }
+
     // 前置守卫放在清理之外：暂存区都不存在时没有可清的东西
     if !stage.is_dir() {
         return Err(AppError::not_found(format!(
@@ -1031,7 +1057,9 @@ mod tests {
     /* ── 外层目录裁剪（契约 3.9） ── */
 
     fn temp_stage(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("mcdev_download_{}", tag));
+        // 用与生产一致的暂存前缀：installer.js 的 STAGE_PREFIX 就是 `.game-install-`，
+        // cleanup_stage 只清理该前缀下的目录，夹具必须匹配才能覆盖清理行为。
+        let dir = std::env::temp_dir().join(format!(".game-install-{}", tag));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -1281,5 +1309,43 @@ mod tests {
         assert!(target.join("data").join("a.dll").is_file());
         assert!(!source.exists(), "rename 成功后源目录不该还在");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// V2 回归：`cleanup_stage` 只删符合暂存前缀的目录。
+    ///
+    /// `stage` 来自 RPC 入参，属不可信输入；若无条件 `remove_dir_all`，
+    /// 可能删除任意路径。这里验证非暂存命名目录必须被保留。
+    #[test]
+    fn cleanup_stage_only_removes_stage_prefixed_dirs() {
+        let base = std::env::temp_dir().join(format!("mcdev_cleanup_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let stage_dir = base.join(".game-install-abc123");
+        fs::create_dir_all(&stage_dir).unwrap();
+        fs::write(stage_dir.join("file.txt"), b"x").unwrap();
+
+        let other_dir = base.join("not_a_stage");
+        fs::create_dir_all(&other_dir).unwrap();
+        fs::write(other_dir.join("user.txt"), b"keep").unwrap();
+
+        cleanup_stage(&stage_dir);
+        cleanup_stage(&other_dir);
+
+        assert!(
+            !stage_dir.exists(),
+            "符合暂存前缀的目录应被清理"
+        );
+        assert!(
+            other_dir.is_dir(),
+            "非暂存命名目录必须保留，不能被误删"
+        );
+        assert_eq!(
+            fs::read_to_string(other_dir.join("user.txt")).unwrap(),
+            "keep",
+            "非暂存目录的内容必须完好"
+        );
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

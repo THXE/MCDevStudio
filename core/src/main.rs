@@ -1,6 +1,7 @@
 //! MCDevStudio 业务内核。
 //! 通过 stdio 收发按行分隔的 JSON-RPC 2.0 消息。
 
+mod atomic_io;
 mod auth;
 mod config;
 mod download;

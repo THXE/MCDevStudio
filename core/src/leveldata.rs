@@ -310,7 +310,8 @@ pub fn write(path: &Path, level: &LevelData) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         crate::config::ensure_dir(parent)?;
     }
-    fs::write(path, out)?;
+    // 原子写：临时文件 + rename，避免写中断损坏用户存档
+    crate::atomic_io::write_bytes_atomic(path, &out)?;
     Ok(())
 }
 

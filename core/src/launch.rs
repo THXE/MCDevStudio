@@ -642,31 +642,40 @@ fn scan_manifest_dirs(root: &Path) -> Vec<PathBuf> {
 
 /// 安全移除一个已有目录 / junction / 文件。
 ///
-/// junction 用 `rmdir` 只删链接本身，不会波及被指向的真实目录；
-/// 但 Windows 上 `remove_dir_all` 会递归进目标，所以这里优先用 rmdir。
+/// 只对 **重解析点**（junction / 符号链接）调用 `rmdir`，删除链接本身，
+/// **绝不**回退到 `remove_dir_all`：后者在 Windows 上会递归进入目标真实目录，
+/// 若目标是用户自己放的真实目录（如同名包），会整目录销毁。
+/// 真实目录一律跳过并记录，交由上层处理，避免误删。
 fn remove_link(path: &Path) {
-    if path.symlink_metadata().is_err() {
+    let meta = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(_) => return,
+    };
+
+    if meta.is_symlink() {
+        // junction / 符号链接：删链接本身，不波及被指向的真实目录。
+        #[cfg(windows)]
+        {
+            let _ = std::process::Command::new("cmd")
+                .args(["/c", "rmdir"])
+                .arg(path)
+                .creation_flags(0x0800_0000)
+                .output();
+        }
+        let _ = fs::remove_file(path);
         return;
     }
 
-    #[cfg(windows)]
-    {
-        let _ = std::process::Command::new("cmd")
-            .args(["/c", "rmdir"])
-            .arg(path)
-            .creation_flags(0x0800_0000)
-            .output();
-        if path.exists() {
-            let _ = fs::remove_dir_all(path);
-        }
+    if meta.is_file() {
         let _ = fs::remove_file(path);
+        return;
     }
 
-    #[cfg(not(windows))]
-    {
-        let _ = fs::remove_file(path);
-        let _ = fs::remove_dir_all(path);
-    }
+    // 真实目录：不递归删除，避免销毁用户数据；记录后跳过。
+    crate::logbuf::push(
+        "system",
+        &format!("跳过同名真实目录，不自动删除：{}", path.display()),
+    );
 }
 
 /// 读 manifest 的 modules[].type 判断包类型。
@@ -1246,5 +1255,68 @@ mod tests {
             hot_reload_roots(&injected).is_empty(),
             "资源包不应产出扫描根"
         );
+    }
+
+    /// B1 回归：`remove_link` 绝不能删除真实目录。
+    ///
+    /// 旧实现会在 `rmdir` 失败后回退 `remove_dir_all`，
+    /// 而 `path.exists()` 会跟随 junction，从而递归删掉用户真实目录。
+    /// 这里用一个非链接的真实目录验证：内容必须完好保留。
+    #[test]
+    fn remove_link_keeps_real_directory_intact() {
+        let base = std::env::temp_dir().join(format!("mcdev_remove_link_{}", std::process::id()));
+        let real_dir = base.join("real_pack");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&real_dir).unwrap();
+        fs::write(real_dir.join("payload.txt"), b"user-data").unwrap();
+
+        remove_link(&real_dir);
+
+        assert!(
+            real_dir.is_dir(),
+            "真实目录必须被保留，不能被递归删除"
+        );
+        assert_eq!(
+            fs::read_to_string(real_dir.join("payload.txt")).unwrap(),
+            "user-data",
+            "真实目录内的内容必须完好"
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// B1 回归：junction/符号链接本身应被删除，但不波及真实目标。
+    #[test]
+    #[cfg(windows)]
+    fn remove_link_removes_junction_without_touching_target() {
+        let base = std::env::temp_dir().join(format!("mcdev_remove_link_j_{}", std::process::id()));
+        let target = base.join("target_dir");
+        let link = base.join("link_dir");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("keep.txt"), b"keep").unwrap();
+
+        // 建 junction（与生产注入路径一致的手法）
+        let output = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(&target)
+            .creation_flags(0x0800_0000)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "建 junction 失败");
+
+        remove_link(&link);
+
+        assert!(
+            !link.exists(),
+            "junction 本身应被删除"
+        );
+        assert!(
+            target.join("keep.txt").is_file(),
+            "被指向的真实目录必须完好"
+        );
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

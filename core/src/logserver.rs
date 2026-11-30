@@ -16,6 +16,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+/// 单条日志行的硬上限（字节）。
+///
+/// 日志帧以 `\n` 或 `0xFF` 结束；对端若持续发送无换行的超长内容，
+/// `pending` 缓冲会无界增长。超过此上限即截断并记一条警告，
+/// 避免被单个连接撑爆内存（服务仅绑 127.0.0.1，但仍需兜住异常对端）。
+const MAX_PENDING_BYTES: usize = 8192;
+
 /// 日志服务器句柄。持有它才意味着端口在监听。
 pub struct LogServer {
     port: u16,
@@ -148,6 +155,12 @@ fn read_stream(mut stream: TcpStream, stop: Arc<AtomicBool>) {
 
                     pending.push(byte);
 
+                    // 无换行的超长行会让 pending 无界增长；超限截断并记警告。
+                    if pending.len() > MAX_PENDING_BYTES {
+                        crate::logbuf::push("system", "日志行超长，已截断");
+                        pending.clear();
+                    }
+
                     // 攒够一行就刷出，避免长时间不输出
                     if byte == b'\n' {
                         flush_text(&mut pending);
@@ -159,7 +172,7 @@ fn read_stream(mut stream: TcpStream, stop: Arc<AtomicBool>) {
                     || e.kind() == std::io::ErrorKind::TimedOut =>
             {
                 // 超时是正常的：继续等
-                if !pending.is_empty() && pending.len() > 8192 {
+                if !pending.is_empty() && pending.len() > MAX_PENDING_BYTES {
                     flush_text(&mut pending);
                 }
             }
