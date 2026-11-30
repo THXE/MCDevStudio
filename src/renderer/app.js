@@ -1011,15 +1011,8 @@ function buildTemplateCard(template) {
 
   const meta = [];
 
-  // 内置模板右上角已经有「内置」小标，meta 里不再重复一次来源徽标，
-  // 否则同一张卡上「内置」出现两遍，还白占掉一行宽度。
-  if (!builtin) {
-    meta.push(
-      el('span', { class: 'tcard-source', text: TEMPLATE_SOURCE_LABEL[template.source] || template.source }),
-      el('span', { class: 'vsep' })
-    );
-  }
-
+  // 来源徽标统一放在右上角（见下方 badge），meta 里不再重复一次来源，
+  // 否则同一张卡上来源出现两遍，还白占掉一行宽度。
   meta.push(el('span', { class: broken ? 'tcard-missing' : '', text: templatePackText(template) }));
 
   // 创建时间只对导入/生成的模板有意义：内置模板没有 createdAt（契约 4.1 返回空串），
@@ -1037,8 +1030,17 @@ function buildTemplateCard(template) {
         el('div', { class: 'pcard-title', text: template.name }),
         el('div', { class: 'pcard-meta' }, meta)
       ]),
-      // 内置标识固定在右上角，与项目卡的置顶图钉同一位置、同一做法
-      builtin ? el('span', { class: 'tcard-builtin', text: '内置' }) : null,
+      // 来源徽标固定在右上角，与项目卡的置顶图钉同一位置、同一做法。
+      //
+      // 三种来源**必须同一位置同一形态**。曾经的写法是「内置」独占右上角小标、
+      // 而「导入 / 来自项目」挤在 meta 行里当描边胶囊——同一张网格上同一类信息
+      // 有两种落点，扫读时眼睛要在两个区域之间来回找，就是用户说的「割裂」。
+      // 现在统一成一枚右上角徽标，内置用强调色（它不可删、随软件分发，是需要
+      // 一眼识别的属性），导入与来自项目用中性描边色（只是历史来源，不需要抢占注意力）。
+      el('span', {
+        class: 'tcard-badge' + (builtin ? ' is-builtin' : ''),
+        text: TEMPLATE_SOURCE_LABEL[template.source] || template.source
+      }),
       // 删除入口只给非内置模板：内置模板随仓库分发、不可删（契约 3.1）
       builtin
         ? null

@@ -856,40 +856,46 @@
 }
 
 /* ---------- 模板页 ----------
-   复用 .grid-cards / .pcard 体系（契约 6.2），这里只补模板卡特有的两处：
-   来源徽标与右上角「内置」小标。卡片本身仍是纯平面 + 0.5px 描边，不加阴影。
+   复用 .grid-cards / .pcard 体系（契约 6.2），这里只补模板卡特有的
+   「右上角来源徽标」。卡片本身仍是纯平面 + 0.5px 描边，不加阴影。
    ------------------------------------------------------------ */
 
-/* 来源徽标：靠 0.5px 描边区分，不用四种底色。
-   只有一个强调色，若给每个来源上色就变成四色贴纸，与 4.1 的单一强调色规则冲突。 */
-.tcard-source {
-  flex: 0 0 auto;
-  padding: 0 5px;
-  border: 0.5px solid var(--line-strong);
-  /* 同心圆公式 R_inner = max(0, R_outer - padding)：卡片 r-3=9px、内边距 11~13px
-     相减为 0，内层若也取 r-3 会与外角不平行（视觉上像被压扁）。
-     徽标是高度 19px 的小胶囊，直接取 r-pill 让两端半圆，与卡片外角各自成立。 */
-  border-radius: var(--r-pill);
-  line-height: 1.45;
-  color: var(--text-2);
-}
+/* 来源徽标：三种来源（内置 / 导入 / 来自项目）统一在右上角，
+   与项目卡的置顶图钉同一位置、同一做法（绝对定位，不参与 flex 流）。
 
-/* 内置小标固定在右上角，位置与项目卡的置顶图钉一致 */
-.tcard-builtin {
+   为什么必须统一：旧写法是「内置」独占右上角小标，而「导入 / 来自项目」挤在
+   meta 行里当描边胶囊——同一网格上同一类信息有两种落点，扫读时眼睛要在两个
+   区域之间来回找。这不是审美问题，是同一字段被两种版式承载。
+
+   为什么只有内置用强调色：内置模板随软件分发、不可删，是「这行你不能动」的信号，
+   需要一眼识别；导入与来自项目只是历史来源，不该抢占注意力。这也守住了 4.1 的
+   单一强调色规则——不给每个来源各配一种底色。 */
+.tcard-badge {
   position: absolute;
   top: 11px;
   right: 11px;
   padding: 0 5px;
+  border: 0.5px solid var(--line-strong);
   border-radius: var(--r-pill);
-  background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--text-2);
   font-size: var(--fs-xs);
   line-height: 1.5;
+  white-space: nowrap;
 }
 
-/* 卡片留出右上角小标的位置，避免标题钻到小标底下 */
+.tcard-badge.is-builtin {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* 卡片右上角留出徽标位。
+   取 68px 是**最宽的那一枚**（「来自项目」四个字实测 60px）加 8px 呼吸，
+   而不是按各自徽标宽度逐个算：
+   固定预留让所有卡的标题都在同一条竖线上截断，徽标也自然排成一列；
+   按卡片自适应的话每张卡标题可用宽度都不同，网格看起来是歪的。 */
 .tcard .pcard-top {
-  padding-right: 34px;
+  padding-right: 68px;
 }
 
 /* 损坏模板：只降文字对比度并给虚线描边，不用危险色铺底——
