@@ -308,10 +308,10 @@ pub fn write(path: &Path, level: &LevelData) -> AppResult<()> {
     out.extend_from_slice(&payload);
 
     if let Some(parent) = path.parent() {
-        crate::config::ensure_dir(parent)?;
+        crate::data::config::ensure_dir(parent)?;
     }
     // 原子写：临时文件 + rename，避免写中断损坏用户存档
-    crate::atomic_io::write_bytes_atomic(path, &out)?;
+    crate::io::atomic_io::write_bytes_atomic(path, &out)?;
     Ok(())
 }
 

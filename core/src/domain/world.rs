@@ -3,7 +3,7 @@
 //! 存档实际位于 `%APPDATA%\MinecraftPE_Netease\minecraftWorlds\<levelId>\`，
 //! 注册表只记录「哪个世界属于哪个项目」这类元信息。
 
-use crate::config;
+use crate::data::config;
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -121,7 +121,7 @@ fn modified_iso(dir: &Path) -> Option<String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let (y, m, d) = crate::game::days_to_ymd(secs as i64 / 86_400);
+    let (y, m, d) = crate::domain::game::days_to_ymd(secs as i64 / 86_400);
     let rem = secs % 86_400;
     Some(format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
@@ -172,7 +172,7 @@ pub fn scan_worlds(registry: &WorldRegistry) -> AppResult<Vec<World>> {
 
 /// 生成新存档标识：mcdev_test_<32 hex>
 pub fn new_level_id() -> String {
-    let uuid = crate::project::new_uuid();
+    let uuid = crate::domain::project::new_uuid();
     let hex: String = uuid.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     format!("mcdev_test_{}", hex)
 }

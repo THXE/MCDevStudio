@@ -12,10 +12,10 @@
 //! 3. **失败必须回滚**：实例化任何一步失败都要删掉已建目录，不能留下半成品
 //!    让用户重试时撞「目标目录已存在」。
 
-use crate::config;
+use crate::data::config;
 use crate::error::{AppError, AppResult};
-use crate::game::now_iso8601;
-use crate::project::{self, PackRef};
+use crate::domain::game::now_iso8601;
+use crate::domain::project::{self, PackRef};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};

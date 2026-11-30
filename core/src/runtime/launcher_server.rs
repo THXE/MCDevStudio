@@ -73,7 +73,7 @@ pub fn start(preferred_port: u16) -> std::io::Result<LauncherServer> {
     let accept_listener = listener.try_clone()?;
 
     thread::spawn(move || {
-        crate::logbuf::push(
+        crate::runtime::logbuf::push(
             "system",
             &format!("启动器 RPC 已监听 127.0.0.1:{}", chosen),
         );

@@ -88,7 +88,7 @@ pub fn start(preferred_port: u16) -> std::io::Result<LogServer> {
     let accept_listener = listener.try_clone()?;
 
     thread::spawn(move || {
-        crate::logbuf::push("system", &format!("日志通道已监听 127.0.0.1:{}", chosen));
+        crate::runtime::logbuf::push("system", &format!("日志通道已监听 127.0.0.1:{}", chosen));
 
         // 最多同时接受 4 个连接（游戏可能开多个管线）
         let clients: Arc<Mutex<Vec<thread::JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
@@ -103,7 +103,7 @@ pub fn start(preferred_port: u16) -> std::io::Result<LogServer> {
                     if let Ok(mut list) = clients.lock() {
                         list.push(handle);
                     }
-                    crate::logbuf::push("system", "游戏已连接日志通道");
+                    crate::runtime::logbuf::push("system", "游戏已连接日志通道");
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(std::time::Duration::from_millis(120));
@@ -157,7 +157,7 @@ fn read_stream(mut stream: TcpStream, stop: Arc<AtomicBool>) {
 
                     // 无换行的超长行会让 pending 无界增长；超限截断并记警告。
                     if pending.len() > MAX_PENDING_BYTES {
-                        crate::logbuf::push("system", "日志行超长，已截断");
+                        crate::runtime::logbuf::push("system", "日志行超长，已截断");
                         pending.clear();
                     }
 
@@ -183,7 +183,7 @@ fn read_stream(mut stream: TcpStream, stop: Arc<AtomicBool>) {
     if !pending.is_empty() {
         flush_text(&mut pending);
     }
-    crate::logbuf::push("system", "日志通道连接已断开");
+    crate::runtime::logbuf::push("system", "日志通道连接已断开");
 }
 
 fn flush_text(pending: &mut Vec<u8>) {
@@ -197,7 +197,7 @@ fn flush_text(pending: &mut Vec<u8>) {
     for line in text.split('\n') {
         let trimmed = line.trim_end_matches('\r');
         if !trimmed.is_empty() {
-            crate::logbuf::push("tcp", trimmed);
+            crate::runtime::logbuf::push("tcp", trimmed);
         }
     }
 }

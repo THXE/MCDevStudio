@@ -1,6 +1,6 @@
 //! 游戏版本扫描与状态判定。对齐 PRD §8。
 
-use crate::config;
+use crate::data::config;
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use std::fs;

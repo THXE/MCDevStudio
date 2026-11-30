@@ -1,13 +1,13 @@
 //! 方法路由：把 JSON-RPC 方法名映射到具体业务。
 
-use crate::config;
+use crate::data::config;
 use crate::error::{AppError, AppResult};
-use crate::game;
-use crate::launch::LaunchRequest;
-use crate::project;
+use crate::domain::game;
+use crate::runtime::launch::LaunchRequest;
+use crate::domain::project;
 use crate::rpc::Request;
-use crate::session;
-use crate::world;
+use crate::runtime::session;
+use crate::domain::world;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -133,7 +133,7 @@ pub fn route(req: Request) -> AppResult<Value> {
                     let code = v
                         .as_u64()
                         .ok_or_else(|| AppError::invalid("热重载按键必须是数字键码"))?;
-                    cfg.hot_reload_key = crate::config::validate_hot_reload_key(code)?;
+                    cfg.hot_reload_key = crate::data::config::validate_hot_reload_key(code)?;
                 }
                 if let Some(v) = patch.get("theme").and_then(Value::as_str) {
                     cfg.theme = v.to_string();
@@ -344,10 +344,10 @@ pub fn route(req: Request) -> AppResult<Value> {
 
             let builtin_path = builtin_root.as_ref().map(PathBuf::from);
             let (template_dir, project_root_name) =
-                crate::template::resolve_template(&template_id, builtin_path.as_deref())?;
+                crate::domain::template::resolve_template(&template_id, builtin_path.as_deref())?;
 
             let target = PathBuf::from(&root).join(&folder_name);
-            crate::template::instantiate_template(
+            crate::domain::template::instantiate_template(
                 &template_dir,
                 &project_root_name,
                 &target,
@@ -511,13 +511,13 @@ pub fn route(req: Request) -> AppResult<Value> {
         "template.list" => {
             let builtin_root = req.opt_str("builtinRoot").filter(|s| !s.is_empty());
             let path = builtin_root.as_ref().map(PathBuf::from);
-            let list = crate::template::list_templates(path.as_deref())?;
+            let list = crate::domain::template::list_templates(path.as_deref())?;
             Ok(json!({ "templates": list }))
         }
         "template.probe" => {
             // 只读校验：不写注册表、不动目录。暂存目录的清理由主进程负责。
             let staging = PathBuf::from(req.str_param("staging")?);
-            let probe = crate::template::probe_template_dir(&staging)?;
+            let probe = crate::domain::template::probe_template_dir(&staging)?;
             Ok(serde_json::to_value(probe)?)
         }
         "template.import" => {
@@ -525,19 +525,19 @@ pub fn route(req: Request) -> AppResult<Value> {
             let id = req.str_param("id")?;
             let name = req.str_param("name")?;
             let description = req.opt_str("description").unwrap_or_default();
-            let info = crate::template::import_template(&staging, &id, &name, &description)?;
+            let info = crate::domain::template::import_template(&staging, &id, &name, &description)?;
             Ok(serde_json::to_value(info)?)
         }
         "template.remove" => {
             let id = req.str_param("id")?;
-            crate::template::remove_template(&id)?;
+            crate::domain::template::remove_template(&id)?;
             Ok(json!({ "removed": id }))
         }
         "template.fromProject" => {
             let project_id = req.str_param("projectId")?;
             let id = req.str_param("id")?;
             let name = req.str_param("name")?;
-            let info = crate::template::create_from_project(&project_id, &id, &name)?;
+            let info = crate::domain::template::create_from_project(&project_id, &id, &name)?;
             Ok(serde_json::to_value(info)?)
         }
 
@@ -596,17 +596,17 @@ pub fn route(req: Request) -> AppResult<Value> {
         }
 
         // ── 登录态（凭据加解密在主进程，内核只做落盘） ──
-        "auth.session.get" => crate::auth::session_state(),
+        "auth.session.get" => crate::domain::auth::session_state(),
         "auth.session.set" => {
             let session = req
                 .get("session")
                 .cloned()
                 .ok_or_else(|| AppError::invalid("缺少参数 session"))?;
-            crate::auth::save_session(&session)?;
-            crate::auth::session_state()
+            crate::domain::auth::save_session(&session)?;
+            crate::domain::auth::session_state()
         }
         "auth.session.clear" => {
-            crate::auth::clear_session()?;
+            crate::domain::auth::clear_session()?;
             Ok(json!({ "state": "anonymous" }))
         }
 
@@ -626,12 +626,12 @@ pub fn route(req: Request) -> AppResult<Value> {
             let stage = PathBuf::from(req.str_param("stage")?);
             let patch_text = req.str_param("patchText")?;
             // 暂存目录由调用方（主进程）先建好；不存在是调用顺序错误，直接报错
-            crate::download::start_check(&stage, &patch_text)?;
+            crate::transfer::download::start_check(&stage, &patch_text)?;
             Ok(json!({ "started": true }))
         }
         "download.check.cancel" => {
             // 幂等：没有任务时也返回成功，前端不必先查询再取消
-            crate::download::cancel_check()?;
+            crate::transfer::download::cancel_check()?;
             Ok(json!({ "cancelled": true }))
         }
         "download.commit" => {
@@ -645,7 +645,7 @@ pub fn route(req: Request) -> AppResult<Value> {
             let patch_text = req.str_param("patchText")?;
             let meta = req.get("meta").cloned();
 
-            let report = crate::download::commit(
+            let report = crate::transfer::download::commit(
                 &stage,
                 &version,
                 &install_root,
@@ -676,7 +676,7 @@ pub fn route(req: Request) -> AppResult<Value> {
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
 
-            crate::export::start_project(&project_id, &target_zip, use_gitignore)?;
+            crate::transfer::export::start_project(&project_id, &target_zip, use_gitignore)?;
             Ok(json!({ "started": true }))
         }
         "export.world" => {
@@ -691,12 +691,12 @@ pub fn route(req: Request) -> AppResult<Value> {
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
 
-            crate::export::start_world(&level_id, &target_zip, embed_packs, use_gitignore)?;
+            crate::transfer::export::start_world(&level_id, &target_zip, embed_packs, use_gitignore)?;
             Ok(json!({ "started": true }))
         }
         "export.cancel" => {
             // 幂等：没有任务时也返回成功，前端不必先查询再取消
-            crate::export::cancel()?;
+            crate::transfer::export::cancel()?;
             Ok(json!({ "cancelled": true }))
         }
 
@@ -708,7 +708,7 @@ pub fn route(req: Request) -> AppResult<Value> {
 
             world::validate_level_id(&level_id)?;
 
-            let world_options: crate::launch::WorldOptions = req
+            let world_options: crate::runtime::launch::WorldOptions = req
                 .get("world")
                 .cloned()
                 .map(serde_json::from_value)
@@ -752,20 +752,20 @@ pub fn route(req: Request) -> AppResult<Value> {
             };
 
             // 登录 token 与 user_id 先读配置；未登录时用占位值保证可启动本地测试
-            let (token, user_id) = crate::auth::session_credentials(&cfg);
+            let (token, user_id) = crate::domain::auth::session_credentials(&cfg);
 
             // 把「本次用的是谁的凭据」写进日志缓冲，测试日志窗里能直接看到。
             // 没有这条日志，就没法从行为上区分「真登录态生效」和「静默回退占位」——
             // 而下游 cppconfig 并不消费 token（见 session_credentials 注释），
             // 日志是当前唯一可观测的信号。只写昵称/邮箱，绝不写 token/cookie。
-            match crate::auth::credential_source_state() {
-                crate::auth::CredentialSource::Account => {
+            match crate::domain::auth::credential_source_state() {
+                crate::domain::auth::CredentialSource::Account => {
                     let label =
-                        crate::auth::current_user_label().unwrap_or_else(|| "未知账号".to_string());
-                    crate::logbuf::push("system", &format!("登录态：已使用账号 {} 的凭据", label));
+                        crate::domain::auth::current_user_label().unwrap_or_else(|| "未知账号".to_string());
+                    crate::runtime::logbuf::push("system", &format!("登录态：已使用账号 {} 的凭据", label));
                 }
-                crate::auth::CredentialSource::Placeholder => {
-                    crate::logbuf::push("system", "登录态：未登录，测试使用本地占位凭据");
+                crate::domain::auth::CredentialSource::Placeholder => {
+                    crate::runtime::logbuf::push("system", "登录态：未登录，测试使用本地占位凭据");
                 }
             }
 
@@ -816,7 +816,7 @@ pub fn route(req: Request) -> AppResult<Value> {
         // 这里只提供两个查询/运维入口：辅助包是否已部署、如何清除残留。
         "hotreload.status" => {
             let cfg = config::load_config()?;
-            let path = crate::hotreload::aux_pack_path();
+            let path = crate::runtime::hotreload::aux_pack_path();
             let deployed = path.as_ref().map(|p| p.is_dir()).unwrap_or(false);
             Ok(json!({
                 "ready": deployed,
@@ -833,7 +833,7 @@ pub fn route(req: Request) -> AppResult<Value> {
                     "测试正在运行，热重载辅助包不能清理，请先停止测试",
                 ));
             }
-            crate::hotreload::remove_aux_pack();
+            crate::runtime::hotreload::remove_aux_pack();
             Ok(json!({ "removed": true }))
         }
 
@@ -841,13 +841,13 @@ pub fn route(req: Request) -> AppResult<Value> {
         "log.sessions" => {
             // 只列真实会话，不含游离桶：「还没跑过测试时的启动期日志」不是一次会话，
             // 混进下拉框只会让用户困惑；那种情况由 log.history 的默认解析兜住。
-            Ok(json!({ "sessions": crate::logbuf::session_list() }))
+            Ok(json!({ "sessions": crate::runtime::logbuf::session_list() }))
         }
         "log.history" => {
             let session_id = req
                 .get("sessionId")
                 .and_then(Value::as_u64)
-                .unwrap_or_else(crate::logbuf::resolve_default);
+                .unwrap_or_else(crate::runtime::logbuf::resolve_default);
             let offset = req.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
             // limit 上限 2000：前端窗口本身就是有界的，一次要更多只会白占带宽与内存；
             // 默认 500 对应「打开会话先拉尾部一页」的交互。
@@ -857,7 +857,7 @@ pub fn route(req: Request) -> AppResult<Value> {
                 .unwrap_or(DEFAULT_LOG_PAGE)
                 .clamp(1, MAX_LOG_PAGE) as usize;
 
-            let page = crate::logbuf::history(session_id, offset, limit);
+            let page = crate::runtime::logbuf::history(session_id, offset, limit);
             if !page.session_known {
                 // 被 LRU 回收的会话必须给可读错误，不能伪装成「空会话」：
                 // 否则前端会把「会话已被回收」显示成「这次测试没有日志」。
@@ -884,10 +884,10 @@ pub fn route(req: Request) -> AppResult<Value> {
             let session_id = req
                 .get("sessionId")
                 .and_then(Value::as_u64)
-                .unwrap_or_else(crate::logbuf::resolve_default);
+                .unwrap_or_else(crate::runtime::logbuf::resolve_default);
             let seq = req.get("seq").and_then(Value::as_u64).unwrap_or(0);
 
-            let page = crate::logbuf::since(session_id, seq);
+            let page = crate::runtime::logbuf::since(session_id, seq);
             if !page.session_known {
                 return Err(AppError::not_found(
                     "该会话的日志已被回收（只保留最近 8 个会话）",
@@ -907,17 +907,17 @@ pub fn route(req: Request) -> AppResult<Value> {
             let session_id = req
                 .get("sessionId")
                 .and_then(Value::as_u64)
-                .unwrap_or_else(crate::logbuf::resolve_default);
-            crate::logbuf::clear(session_id);
+                .unwrap_or_else(crate::runtime::logbuf::resolve_default);
+            crate::runtime::logbuf::clear(session_id);
             Ok(json!({ "cleared": true, "sessionId": session_id }))
         }
         "log.count" => {
             let session_id = req
                 .get("sessionId")
                 .and_then(Value::as_u64)
-                .unwrap_or_else(crate::logbuf::resolve_default);
+                .unwrap_or_else(crate::runtime::logbuf::resolve_default);
             Ok(json!({
-                "count": crate::logbuf::count(session_id),
+                "count": crate::runtime::logbuf::count(session_id),
                 "sessionId": session_id,
             }))
         }

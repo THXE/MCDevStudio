@@ -1,10 +1,10 @@
 //! 运行态：当前测试会话。同一时间只允许一个测试在跑。
 
 use crate::error::{AppError, AppResult};
-use crate::launcher_server::LauncherServer;
-use crate::launch::{self, LaunchRequest};
-use crate::logserver::LogServer;
-use crate::project;
+use crate::runtime::launcher_server::LauncherServer;
+use crate::runtime::launch::{self, LaunchRequest};
+use crate::runtime::logserver::LogServer;
+use crate::domain::project;
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::Mutex;
@@ -71,7 +71,7 @@ fn cleanup_pending() {
     }
 
     // 扫描所有存档，删掉超过保留期且不属于运行中会话的配置文件
-    let Ok(worlds_dir) = crate::config::minecraft_worlds_dir() else {
+    let Ok(worlds_dir) = crate::data::config::minecraft_worlds_dir() else {
         return;
     };
     let Ok(entries) = std::fs::read_dir(&worlds_dir) else {
@@ -109,7 +109,7 @@ fn cleanup_pending() {
 /// 只有 `try_wait` 明确报告已退出，或 PID 查不到时，才认定会话结束。
 #[cfg(windows)]
 fn pid_alive(pid: u32) -> bool {
-    use crate::launch::CreateNoWindow;
+    use crate::runtime::launch::CreateNoWindow;
     use std::process::Command;
 
     // tasklist 是最轻量的、不引外部 crate 的存活查询方式。
@@ -160,12 +160,12 @@ pub fn reap() {
             let _ = std::fs::remove_file(&session.config_path);
             // 热重载辅助包随会话回收：下次启动会按新配置重新生成，
             // 留着只会成为 `behavior_packs\` 下的陈旧残留。
-            crate::hotreload::remove_aux_pack();
+            crate::runtime::hotreload::remove_aux_pack();
             // 游戏自行退出也是会话结束：标记日志桶，让随后的收尾 system 行
             // （「日志通道连接已断开」等）继续落在这次会话里，而不是飘到别处。
             let log_session_id = session.log_session_id;
             *guard = None;
-            crate::logbuf::end_session(log_session_id);
+            crate::runtime::logbuf::end_session(log_session_id);
         }
     }
 }
@@ -214,11 +214,11 @@ pub fn stop() -> AppResult<()> {
     }
 
     // 会话结束后辅助包就没用了；下次启动会重新生成
-    crate::hotreload::remove_aux_pack();
+    crate::runtime::hotreload::remove_aux_pack();
 
     // 最后才结束日志会话：此时进程已回收，不会再有管道日志进来，
     // 且前面 shutdown/remove_aux_pack 产生的收尾行都已归入本会话。
-    crate::logbuf::end_session(session.log_session_id);
+    crate::runtime::logbuf::end_session(session.log_session_id);
 
     Ok(())
 }
@@ -290,7 +290,7 @@ pub fn start(
     }
 
     // 找到游戏
-    let games = crate::game::load_registry()?;
+    let games = crate::domain::game::load_registry()?;
     let game = games
         .games
         .iter()
@@ -304,7 +304,7 @@ pub fn start(
         )));
     }
 
-    let game_exe = PathBuf::from(&game.path).join(crate::game::EXE_NAME);
+    let game_exe = PathBuf::from(&game.path).join(crate::domain::game::EXE_NAME);
     if !game_exe.is_file() {
         return Err(AppError::not_found("找不到 Minecraft.Windows.exe"));
     }
@@ -329,14 +329,14 @@ pub fn start(
     // 从这里到 `start()` 成功返回之间任何一步失败，都必须把桶收尾（见下面的
     // `abort_log_session`）——否则会留下一个永远「进行中」的空会话，
     // 前端下拉框里就会多一条点进去什么都没有的条目。
-    let log_session_id = crate::logbuf::begin_session(&req.project_id, &req.game_id);
+    let log_session_id = crate::runtime::logbuf::begin_session(&req.project_id, &req.game_id);
 
     // 必须先起日志服务器（真正 bind 并保持监听），再启动游戏。
     // 否则游戏连不上 loggingPort，会在初始化收尾阶段直接退出。
-    let mut log_server = match crate::logserver::start(log_port) {
+    let mut log_server = match crate::runtime::logserver::start(log_port) {
         Ok(server) => server,
         Err(e) => {
-            crate::logbuf::end_session(log_session_id);
+            crate::runtime::logbuf::end_session(log_session_id);
             return Err(AppError::io(format!("日志端口不可用：{}", e)));
         }
     };
@@ -345,11 +345,11 @@ pub fn start(
     // 启动器 RPC 端口同样必须先监听再启动游戏。
     // 游戏初始化阶段会连 misc.launcher_port，连不上会走进错误分支——
     // 实测表现是申请 359GB 内存触发断言崩溃。
-    let mut launcher_server = match crate::launcher_server::start(launcher_port) {
+    let mut launcher_server = match crate::runtime::launcher_server::start(launcher_port) {
         Ok(server) => server,
         Err(e) => {
             log_server.shutdown();
-            crate::logbuf::end_session(log_session_id);
+            crate::runtime::logbuf::end_session(log_session_id);
             return Err(AppError::io(format!("启动器 RPC 端口不可用：{}", e)));
         }
     };
@@ -376,7 +376,7 @@ pub fn start(
         }
         let Some(extra) = registry.projects.iter().find(|p| &p.id == extra_id) else {
             // 项目已被移除：记一条日志，不中断启动
-            crate::logbuf::push(
+            crate::runtime::logbuf::push(
                 "system",
                 &format!("附加模组项目不存在，已跳过：{}", extra_id),
             );
@@ -384,7 +384,7 @@ pub fn start(
         };
         let extra_path = PathBuf::from(&extra.path);
         if !extra_path.is_dir() {
-            crate::logbuf::push(
+            crate::runtime::logbuf::push(
                 "system",
                 &format!("附加模组项目目录不存在，已跳过：{}", extra.path),
             );
@@ -411,7 +411,7 @@ pub fn start(
             // 端口不释放会挡住下一次启动，日志桶不收会留下空会话
             log_server.shutdown();
             launcher_server.shutdown();
-            crate::logbuf::end_session(log_session_id);
+            crate::runtime::logbuf::end_session(log_session_id);
             return Err(err);
         }
     };
@@ -424,7 +424,7 @@ pub fn start(
         Err(err) => {
             log_server.shutdown();
             launcher_server.shutdown();
-            crate::logbuf::end_session(log_session_id);
+            crate::runtime::logbuf::end_session(log_session_id);
             return Err(err);
         }
     };
@@ -469,7 +469,7 @@ pub fn start(
             game_id: req.game_id.clone(),
             config_path: config_path.clone(),
             world_dir: world_dir.clone(),
-            started_at: crate::game::now_iso8601(),
+            started_at: crate::domain::game::now_iso8601(),
             log_session_id,
             log_server,
             launcher_server,
@@ -486,7 +486,7 @@ fn update_project_last_world(project_id: &str, level_id: &str) -> AppResult<()> 
     let mut registry = project::load_registry()?;
     if let Some(item) = registry.projects.iter_mut().find(|p| p.id == project_id) {
         item.last_world_id = Some(level_id.to_string());
-        item.updated_at = crate::game::now_iso8601();
+        item.updated_at = crate::domain::game::now_iso8601();
     }
     project::save_registry(&registry)
 }
@@ -510,10 +510,10 @@ pub fn status() -> serde_json::Value {
             "startedAt": session.started_at,
             // 热重载能力随会话存亡：界面重新对齐运行态时也要拿到它，
             // 否则重启软件后运行条上的按键提示会消失
-            "hotReloadReady": crate::hotreload::aux_pack_path()
+            "hotReloadReady": crate::runtime::hotreload::aux_pack_path()
                 .map(|p| p.is_dir())
                 .unwrap_or(false),
-            "hotReloadKey": crate::config::load_config()
+            "hotReloadKey": crate::data::config::load_config()
                 .map(|c| c.hot_reload_key)
                 .unwrap_or(119),
         }),

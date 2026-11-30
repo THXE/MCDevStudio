@@ -136,7 +136,7 @@ impl Buffer {
 
         bucket_lines.push_back(LogLine {
             seq,
-            time: crate::game::now_iso8601(),
+            time: crate::domain::game::now_iso8601(),
             source: source.to_string(),
             text: text.to_string(),
         });
@@ -155,7 +155,7 @@ impl Buffer {
             id,
             SessionBucket {
                 id,
-                started_at: crate::game::now_iso8601(),
+                started_at: crate::domain::game::now_iso8601(),
                 ended_at: None,
                 project_id: project_id.to_string(),
                 game_id: game_id.to_string(),
@@ -188,7 +188,7 @@ impl Buffer {
         if bucket.ended_at.is_some() {
             return;
         }
-        bucket.ended_at = Some(crate::game::now_iso8601());
+        bucket.ended_at = Some(crate::domain::game::now_iso8601());
 
         if self.active == Some(id) {
             self.active = None;

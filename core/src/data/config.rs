@@ -203,7 +203,7 @@ pub fn ensure_dir(path: &Path) -> AppResult<()> {
 
 /// 原子写 JSON：委托给 [`atomic_io`]，保持既有调用点不变。
 pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
-    crate::atomic_io::write_json_atomic(path, value)
+    crate::io::atomic_io::write_json_atomic(path, value)
 }
 
 pub fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> AppResult<Option<T>> {

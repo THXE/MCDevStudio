@@ -33,9 +33,9 @@
 //! - 脚本重载的固有边界（新增文件、全局变量不生效）来自官方文档与 MCDK 实测，
 //!   属技术路线限制，不在本模块掩盖。
 
-use crate::config;
+use crate::data::config;
 use crate::error::{AppError, AppResult};
-use crate::launch::InjectedPack;
+use crate::runtime::launch::InjectedPack;
 use std::fs;
 use std::path::{Path, PathBuf};
 

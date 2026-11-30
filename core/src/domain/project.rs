@@ -1,9 +1,9 @@
 //! 项目注册表与项目识别。
 //! 软件状态不写进用户项目目录，避免污染代码仓库。
 
-use crate::config;
+use crate::data::config;
 use crate::error::{AppError, AppResult};
-use crate::game::days_to_ymd;
+use crate::domain::game::days_to_ymd;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -328,7 +328,7 @@ pub fn inspect_project_dir(
                 rem % 60
             )
         })
-        .unwrap_or_else(|_| crate::game::now_iso8601());
+        .unwrap_or_else(|_| crate::domain::game::now_iso8601());
 
     Ok(Project {
         id: new_uuid(),

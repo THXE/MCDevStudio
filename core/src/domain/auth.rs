@@ -14,7 +14,7 @@
 //! 只有海外通道（`kind: 'oversea'`）才有 `token`。因此「有 token 才算已登录」
 //! 是错的判据——国内账号会永远被判未登录，进而回退占位 token。
 
-use crate::config::{self, Config};
+use crate::data::config::{self, Config};
 use crate::error::{AppError, AppResult};
 use serde_json::{json, Value};
 

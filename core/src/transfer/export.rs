@@ -12,13 +12,13 @@
 //! 落盘契约（契约第五节）：写 `<targetZip>.part` → 同卷 rename → 完事；取消或失败
 //! 删 `.part` 且保证不留 `targetZip`。
 
-use crate::config;
+use crate::data::config;
 use crate::error::{AppError, AppResult};
-use crate::gitignore::{Gitignore, GITIGNORE_FILE_NAME};
-use crate::project;
+use crate::data::gitignore::{Gitignore, GITIGNORE_FILE_NAME};
+use crate::domain::project;
 use crate::rpc;
-use crate::world;
-use crate::zipwriter::ZipWriter;
+use crate::domain::world;
+use crate::data::zipwriter::ZipWriter;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -633,7 +633,7 @@ impl From<AppError> for Outcome {
 fn write_archive(
     plan: &Plan,
     flag: &Arc<AtomicBool>,
-) -> Result<crate::zipwriter::ZipSummary, Outcome> {
+) -> Result<crate::data::zipwriter::ZipSummary, Outcome> {
     // .part 与目标同目录 → 同卷 → rename 是原子的（契约 5.1）
     let part = part_path(&plan.target);
 
@@ -964,7 +964,7 @@ mod tests {
     fn run_plan(
         plan: &Plan,
         flag: &Arc<AtomicBool>,
-    ) -> Result<crate::zipwriter::ZipSummary, Outcome> {
+    ) -> Result<crate::data::zipwriter::ZipSummary, Outcome> {
         write_archive(plan, flag)
     }
 

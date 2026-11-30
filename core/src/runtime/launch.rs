@@ -66,10 +66,10 @@ pub fn build_cppconfig(
         },
     })
 }
-use crate::config;
+use crate::data::config;
 use crate::error::{AppError, AppResult};
-use crate::hash::md5;
-use crate::world;
+use crate::io::hash::md5;
+use crate::domain::world;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::fs;
@@ -203,7 +203,7 @@ pub struct LaunchResult {
 /// 所有含 manifest 的目录都注入。
 pub fn collect_pack_dirs(
     project_path: &Path,
-    packs: &[crate::project::PackRef],
+    packs: &[crate::domain::project::PackRef],
 ) -> Vec<String> {
     let mut dirs = Vec::new();
     for pack in packs {
@@ -506,7 +506,7 @@ pub fn inject_packs(sources: &[InjectSource]) -> InjectedPacks {
     //
     // 后者是给普通玩家用的导入目录，开发者测试走前者。
     // MCStudio 自己也是往这里建 junction 的（实测 `BP` / `RP` 两个链接）。
-    let Some(game_root) = crate::config::developer_game_dir() else {
+    let Some(game_root) = crate::data::config::developer_game_dir() else {
         result
             .failures
             .push("找不到开发者包目录 games\\com.netease".to_string());
@@ -672,7 +672,7 @@ fn remove_link(path: &Path) {
     }
 
     // 真实目录：不递归删除，避免销毁用户数据；记录后跳过。
-    crate::logbuf::push(
+    crate::runtime::logbuf::push(
         "system",
         &format!("跳过同名真实目录，不自动删除：{}", path.display()),
     );
@@ -819,22 +819,22 @@ fn read_manifest_entry(manifest: &Path) -> Option<ManifestEntry> {
 ///
 /// 只在存档目录缺失 level.dat 时调用；正常情况下沿用游戏自己生成的那份。
 fn create_minimal_level_dat(path: &Path) -> AppResult<()> {
-    let root = crate::leveldata::Nbt::Compound(vec![
-        ("LevelName".to_string(), crate::leveldata::Nbt::String("开发测试".into())),
-        ("GameType".to_string(), crate::leveldata::Nbt::Int(1)),
-        ("Generator".to_string(), crate::leveldata::Nbt::Int(1)),
-        ("RandomSeed".to_string(), crate::leveldata::Nbt::Long(0)),
-        ("StorageVersion".to_string(), crate::leveldata::Nbt::Int(10)),
-        ("lastOpenedWithVersion".to_string(), crate::leveldata::Nbt::List(vec![
-            crate::leveldata::Nbt::Int(1),
-            crate::leveldata::Nbt::Int(21),
-            crate::leveldata::Nbt::Int(0),
+    let root = crate::data::leveldata::Nbt::Compound(vec![
+        ("LevelName".to_string(), crate::data::leveldata::Nbt::String("开发测试".into())),
+        ("GameType".to_string(), crate::data::leveldata::Nbt::Int(1)),
+        ("Generator".to_string(), crate::data::leveldata::Nbt::Int(1)),
+        ("RandomSeed".to_string(), crate::data::leveldata::Nbt::Long(0)),
+        ("StorageVersion".to_string(), crate::data::leveldata::Nbt::Int(10)),
+        ("lastOpenedWithVersion".to_string(), crate::data::leveldata::Nbt::List(vec![
+            crate::data::leveldata::Nbt::Int(1),
+            crate::data::leveldata::Nbt::Int(21),
+            crate::data::leveldata::Nbt::Int(0),
         ])),
     ]);
 
-    crate::leveldata::write(
+    crate::data::leveldata::write(
         path,
-        &crate::leveldata::LevelData {
+        &crate::data::leveldata::LevelData {
             version: 10,
             root,
         },
@@ -885,7 +885,7 @@ pub fn prepare(
     //
     // 它要被写进 `world_behavior_packs.json` 才会被游戏加载；部署失败只降级，
     // 不影响本次启动——按键不生效总好过连游戏都开不起来。
-    let aux_config = crate::hotreload::AuxConfig {
+    let aux_config = crate::runtime::hotreload::AuxConfig {
         target_dirs: hot_reload_roots(&injected)
             .into_iter()
             .filter(|p| p.is_dir())
@@ -893,9 +893,9 @@ pub fn prepare(
         reload_key: req.reload_key,
         notify: req.reload_notify,
     };
-    match crate::hotreload::install_aux_pack(&aux_config) {
+    match crate::runtime::hotreload::install_aux_pack(&aux_config) {
         Ok(pack) => {
-            crate::logbuf::push(
+            crate::runtime::logbuf::push(
                 "system",
                 &format!(
                     "热重载辅助包已部署：按键 {}，组件根目录 {} 个",
@@ -907,7 +907,7 @@ pub fn prepare(
         }
         Err(err) => {
             // 降级：明确写日志，不静默
-            crate::logbuf::push(
+            crate::runtime::logbuf::push(
                 "system",
                 &format!("热重载辅助包部署失败，游戏内按键将不可用：{}", err.message),
             );
@@ -932,7 +932,7 @@ pub fn prepare(
         raw => raw.parse::<i64>().unwrap_or_else(|_| random_seed()),
     };
 
-    let settings = crate::leveldata::WorldSettings {
+    let settings = crate::data::leveldata::WorldSettings {
         name: if req.world.name.is_empty() {
             "开发测试".to_string()
         } else {
@@ -950,7 +950,7 @@ pub fn prepare(
         start_with_map: req.world.start_with_map,
         bonus_chest: req.world.bonus_items,
     };
-    crate::leveldata::apply_settings(&level_path, &settings)?;
+    crate::data::leveldata::apply_settings(&level_path, &settings)?;
 
     // ── 2. 写存档级包清单 ──
     write_world_pack_manifests(&world_dir, &injected)?;
@@ -1039,7 +1039,7 @@ fn spawn_pipe_reader<R: std::io::Read + Send + 'static>(mut reader: R, channel: 
                         .trim_end_matches(['\r', '\n'])
                         .to_string();
                     if !text.is_empty() {
-                        crate::logbuf::push(channel, &text);
+                        crate::runtime::logbuf::push(channel, &text);
                     }
                 }
                 Err(_) => break,

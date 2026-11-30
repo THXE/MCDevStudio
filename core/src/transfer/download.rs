@@ -12,10 +12,10 @@
 //!
 //! 暂存区与安装根目录都在 `%LOCALAPPDATA%\MCDevStudio\` 下，保证 rename 同卷。
 
-use crate::config;
+use crate::data::config;
 use crate::error::{AppError, AppResult};
-use crate::game::{now_iso8601, EXE_NAME, MARKER_NAME, PATCH_NAME};
-use crate::hash::Md5;
+use crate::domain::game::{now_iso8601, EXE_NAME, MARKER_NAME, PATCH_NAME};
+use crate::io::hash::Md5;
 use crate::rpc;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -319,7 +319,7 @@ fn md5_file(path: &Path) -> AppResult<String> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(crate::hash::to_hex(&hasher.finish()))
+    Ok(crate::io::hash::to_hex(&hasher.finish()))
 }
 
 /// 递归列出目录下的所有文件（不跟随链接）
@@ -817,7 +817,7 @@ fn commit_inner(
     if version.trim().is_empty() {
         return Err(AppError::invalid("缺少游戏版本号"));
     }
-    if !crate::game::looks_like_version(version) {
+    if !crate::domain::game::looks_like_version(version) {
         return Err(AppError::invalid(format!(
             "游戏版本号格式不正确：{}",
             version
@@ -1123,8 +1123,8 @@ mod tests {
         // 清单外文件，应被删除
         fs::write(root.join("evil.dll"), b"evil").unwrap();
 
-        let exe_md5 = crate::hash::to_hex(&crate::hash::md5(b"exe-bytes"));
-        let dll_md5 = crate::hash::to_hex(&crate::hash::md5(b"dll-bytes"));
+        let exe_md5 = crate::io::hash::to_hex(&crate::io::hash::md5(b"exe-bytes"));
+        let dll_md5 = crate::io::hash::to_hex(&crate::io::hash::md5(b"dll-bytes"));
         let text = patch_with(&[
             (EXE_NAME, exe_md5.as_str()),
             ("data/a.dll", dll_md5.as_str()),
@@ -1149,8 +1149,8 @@ mod tests {
     fn check_reports_md5_mismatch() {
         let (stage, _) = build_stage("check_bad");
         // exe 用真实摘要，确保失败点落在 data/a.dll 而不是被 exe 提前拦下
-        let exe_md5 = crate::hash::to_hex(&crate::hash::md5(b"exe-bytes"));
-        let wrong = crate::hash::to_hex(&crate::hash::md5(b"other"));
+        let exe_md5 = crate::io::hash::to_hex(&crate::io::hash::md5(b"exe-bytes"));
+        let wrong = crate::io::hash::to_hex(&crate::io::hash::md5(b"other"));
         let patch = patch_with(&[(EXE_NAME, exe_md5.as_str()), ("data/a.dll", wrong.as_str())]);
         let err = check_inner(&stage, &patch).unwrap_err();
         assert!(
@@ -1164,7 +1164,7 @@ mod tests {
     #[test]
     fn check_reports_missing_file() {
         let (stage, _) = build_stage("check_missing");
-        let exe_md5 = crate::hash::to_hex(&crate::hash::md5(b"exe-bytes"));
+        let exe_md5 = crate::io::hash::to_hex(&crate::io::hash::md5(b"exe-bytes"));
         let patch = patch_with(&[(EXE_NAME, exe_md5.as_str()), ("data/missing.dll", EXE_MD5)]);
         let err = check_inner(&stage, &patch).unwrap_err();
         assert!(err.message.contains("文件缺失"), "实际：{}", err.message);
