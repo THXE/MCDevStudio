@@ -50,6 +50,10 @@ const STAGE_PREFIX = '.game-install-';
 const MaxCentralDirectoryBytes = 128 * 1024 * 1024;
 /** 单次定位读取的块大小 */
 const ReadChunkBytes = 256 * 1024;
+/** 逐文件 MD5 校验的并发数：磁盘 IO 是瓶颈，8 路并发即可吃满 SATA/NVMe，再高收益递减 */
+const VerifyConcurrency = 8;
+/** 校验阶段单文件读取块大小：大块读，避免小文件逐 chunk 的事件循环往返 */
+const Md5ChunkBytes = 1024 * 1024;
 
 const ZIP_EOCD_SIGNATURE = 0x06054b50;
 const ZIP_CENTRAL_SIGNATURE = 0x02014b50;
@@ -774,25 +778,60 @@ function parseGamePatch(text) {
 
 /* ────────────────────────────── 校验 ────────────────────────────── */
 
-async function md5File(filePath) {
+/** 校验阶段「小文件」上限：≤ 4MB 一次 readFile 读进内存算 MD5，避开流式往返 */
+const Md5InlineFileBytes = 4 * 1024 * 1024;
+
+/**
+ * 计算单个文件的 MD5（大块顺次读，避免 createReadStream + Writable 回调往返）。
+ *
+ * 为什么不用 pipeline + Writable：对校验阶段常见的小文件，一次流式
+ * `hash.update` 的调度成本远大于读数据本身。这里按大小分两档：
+ *   - 小文件（≤ Md5InlineFileBytes）：一次 `readFile` + 一次性 update，系统调用最少；
+ *   - 大文件：`fs.promises` 大块读循环喂 hash，不整读进内存。
+ *
+ * @param {string} filePath
+ * @param {number} [size] 已知文件大小（由调用方 stat 得出，避免这里再 stat 一遍）；
+ *                        省略时走大文件分块路径，行为与旧实现完全一致
+ */
+async function md5File(filePath, size) {
   const hash = crypto.createHash('md5');
-  await pipelineAsync(
-    fs.createReadStream(filePath),
-    new Writable({
-      write(chunk, _encoding, callback) {
-        hash.update(chunk);
-        callback();
-      },
-    })
-  );
+
+  // 小文件快路径：整读一次 + 一次性 update。size 未知（外部调用）时走分块，
+  // 兼容旧行为。
+  if (typeof size === 'number' && size > 0 && size <= Md5InlineFileBytes) {
+    hash.update(await fsp.readFile(filePath));
+    return hash.digest('hex');
+  }
+
+  const handle = await fsp.open(filePath, 'r');
+  try {
+    const buffer = Buffer.allocUnsafe(Md5ChunkBytes);
+    let position = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+      if (bytesRead === 0) break;
+      hash.update(buffer.subarray(0, bytesRead));
+      position += bytesRead;
+    }
+  } finally {
+    await handle.close();
+  }
   return hash.digest('hex');
 }
 
-/** 递归列出所有条目（不跟随符号链接） */
-async function listTree(rootDir) {
-  const files = [];
-  const links = [];
-  const directories = [];
+/**
+ * 递归列出所有条目（不跟随符号链接），并累计普通文件的总字节数。
+ *
+ * 校验阶段预算 totalBytes 原来要单独再遍历一遍目录；这里与列目录合并，
+ * 让校验前的准备只做一次目录遍历（数万文件的游戏包省掉一整轮 stat）。
+ *
+ * @param {string} rootDir
+ * @param {string[]} files 输出：普通文件绝对路径
+ * @param {string[]} links 输出：符号链接绝对路径
+ * @returns {Promise<number>} 普通文件总字节数
+ */
+async function listTree(rootDir, files = [], links = []) {
+  let totalBytes = 0;
 
   async function walk(current) {
     const entries = await fsp.readdir(current, { withFileTypes: true });
@@ -801,16 +840,21 @@ async function listTree(rootDir) {
       if (entry.isSymbolicLink()) {
         links.push(full);
       } else if (entry.isDirectory()) {
-        directories.push(full);
         await walk(full);
       } else if (entry.isFile()) {
         files.push(full);
+        try {
+          const stat = await fsp.stat(full);
+          totalBytes += stat.size;
+        } catch {
+          /* 文件可能在校验前被并发删除，说明白名单比对阶段的 GAME_VERIFY_FAILED 会兜底 */
+        }
       }
     }
   }
 
   await walk(rootDir);
-  return { files, links, directories };
+  return totalBytes;
 }
 
 /**
@@ -818,6 +862,11 @@ async function listTree(rootDir) {
  *   1. 先拒绝符号链接；
  *   2. 清单外的文件直接删除（防止额外 DLL 被游戏加载）；
  *   3. 清单内文件逐个 MD5 比对。
+ *
+ * 性能：大游戏包（数万文件、GB 级）逐文件串行算 MD5 会卡到分钟级——
+ * 瓶颈在单文件流式调度的往返，不在 MD5 本身。这里用固定 8 路并发 + 大块读，
+ * 语义不变：清单外文件照样删、MD5 不符照样报 GAME_VERIFY_FAILED、进度 stage
+ * 仍为 check。
  */
 async function verifyGameFiles(rootDir, hashes, options = {}) {
   const { control = null, onProgress = null, version = null } = options;
@@ -828,7 +877,12 @@ async function verifyGameFiles(rootDir, hashes, options = {}) {
     }
   };
 
-  const { files, links } = await listTree(resolved);
+  // 一次遍历同时完成：拒绝符号链接 + 清单即白名单清理 + 收集待校验文件。
+  // 预算阶段（stat 全目录）与校验阶段（逐文件又 stat 一遍）合并成一遍，
+  // 省掉一整轮目录遍历与 stat 系统调用。
+  const files = [];
+  const links = [];
+  const totalBytes = await listTree(resolved, files, links);
   if (links.length > 0) {
     throw new InstallError('游戏文件包含符号链接，未安装。', 'GAME_ARCHIVE_UNSAFE', {
       deleteCache: true,
@@ -839,57 +893,62 @@ async function verifyGameFiles(rootDir, hashes, options = {}) {
   for (const file of files) {
     checkCancelled(control);
     const relative = path.relative(resolved, file).split(path.sep).join('/');
-    if (!hashes.has(relative) && !ALLOWED_EXTRA_FILES.includes(relative)) {
-      try {
-        await fsp.rm(file, { force: true });
-      } catch (error) {
-        throw new InstallError(
-          `清理清单外文件失败（${error.code || 'UNKNOWN'}）：${relative}`,
-          'GAME_IO',
-          { cause: error }
-        );
-      }
+    if (hashes.has(relative) || ALLOWED_EXTRA_FILES.includes(relative)) {
+      continue;
     }
-  }
-
-  // 预算总字节数，让校验阶段的 fraction 有意义
-  let totalBytes = 0;
-  for (const relative of hashes.keys()) {
     try {
-      const stat = await fsp.stat(path.join(resolved, ...relative.split('/')));
-      if (stat.isFile()) totalBytes += stat.size;
-    } catch {
-      /* 缺失文件在下面的逐文件校验里报明确的失败 */
+      await fsp.rm(file, { force: true });
+    } catch (error) {
+      throw new InstallError(
+        `清理清单外文件失败（${error.code || 'UNKNOWN'}）：${relative}`,
+        'GAME_IO',
+        { cause: error }
+      );
     }
   }
 
+  // 逐个校验（固定并发）。任务即清单条目：缺失文件在任务里报明确的失败，
+  // 与契约 3.8 的「先删清单外 → 再逐文件比对」顺序保持一致。
   let verifiedBytes = 0;
   let count = 0;
   let lastReportedAt = 0;
-  for (const [relative, expected] of hashes) {
-    checkCancelled(control);
-    const filePath = path.join(resolved, ...relative.split('/'));
-    let stat;
-    try {
-      stat = await fsp.stat(filePath);
-    } catch {
-      throw new InstallError(`游戏文件校验失败：${relative}`, 'GAME_VERIFY_FAILED', {
-        deleteCache: true,
-      });
+  let index = 0;
+
+  const entries = [...hashes.keys()];
+  const workerCount = Math.min(VerifyConcurrency, entries.length || 1);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (index < entries.length) {
+      const relative = entries[index];
+      index += 1;
+      const filePath = path.join(resolved, ...relative.split('/'));
+      let stat;
+      try {
+        stat = await fsp.stat(filePath);
+      } catch {
+        throw new InstallError(`游戏文件校验失败：${relative}`, 'GAME_VERIFY_FAILED', {
+          deleteCache: true,
+        });
+      }
+      if (!stat.isFile() || (await md5File(filePath, stat.size)) !== hashes.get(relative)) {
+        throw new InstallError(`游戏文件校验失败：${relative}`, 'GAME_VERIFY_FAILED', {
+          deleteCache: true,
+        });
+      }
+      verifiedBytes += stat.size;
+      count += 1;
+      const now = Date.now();
+      // 进度按字节累计节流：小文件每 150ms 才推一次，界面不会频繁重绘
+      if (now - lastReportedAt >= 150) {
+        lastReportedAt = now;
+        report('check', verifiedBytes, totalBytes, '校验游戏文件');
+      }
+      checkCancelled(control);
     }
-    if (!stat.isFile() || (await md5File(filePath)) !== expected) {
-      throw new InstallError(`游戏文件校验失败：${relative}`, 'GAME_VERIFY_FAILED', {
-        deleteCache: true,
-      });
-    }
-    verifiedBytes += stat.size;
-    count += 1;
-    const now = Date.now();
-    if (now - lastReportedAt >= 150 || count === hashes.size) {
-      lastReportedAt = now;
-      report('check', verifiedBytes, totalBytes, '校验游戏文件');
-    }
-  }
+  });
+  await Promise.all(workers);
+  // 并发下最后一次节流可能吞掉 100% 事件，这里补发一条（契约 4.3 只认 stage）
+  report('check', verifiedBytes, Math.max(totalBytes, verifiedBytes), '校验游戏文件');
+
   return { fileCount: count, bytes: verifiedBytes };
 }
 
@@ -996,6 +1055,8 @@ function wrapSystemError(error, stageName, targetPath) {
  * @param {object} options.meta { version, patchMd5, architecture, channels, clientType }
  * @param {object} [options.control] 取消句柄
  * @param {Function} [options.onProgress] 结构化进度回调
+ * @param {Function} [options.verify] 校验实现，签名 (stage, hashes, {control, onProgress, version})，
+ *   缺省为 verifyGameFiles（清单即白名单 + 逐文件 MD5）
  * @param {Function} [options.commit] 提交实现，签名 (stageDir, destination)，缺省为同卷 rename
  * @param {boolean} [options.commitHandlesMetadata=false] 由 commit 接管元数据写入与暂存区清理
  * @returns {Promise<{status:'installed'|'already-installed', path:string, fileCount:number}>}
@@ -1009,6 +1070,7 @@ async function installGame(options) {
     meta = {},
     control = null,
     onProgress = null,
+    verify = verifyGameFiles,
     commit = defaultCommit,
     commitHandlesMetadata = false,
   } = options;
@@ -1076,7 +1138,7 @@ async function installGame(options) {
   try {
     try {
       await extractGameZip(zipPath, stage, { control, onProgress, version });
-      await verifyGameFiles(stage, hashes, { control, onProgress, version });
+      await verify(stage, hashes, { control, onProgress, version });
       // 元数据归属：commitHandlesMetadata=true 时完全交给 commit（内核），installer 不写
       if (!commitHandlesMetadata) {
         await fsp.writeFile(path.join(stage, PATCH_NAME), patchText, 'utf8');

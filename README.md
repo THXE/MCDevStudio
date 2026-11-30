@@ -249,6 +249,7 @@ MCDevStudio/
 ├── LICENSE                 MIT 许可全文
 │
 ├── assets/                 应用图标与文档素材
+│   ├── source-icon.png     图标源图（1254×1254，唯一权威来源）
 │   ├── icon.ico            16/24/32/48/64/128/256，窗口与任务栏
 │   ├── icon.png            512×512，窗口与 README 头部
 │   └── screenshots/        README 界面截图（示例数据，不含个人信息）
@@ -458,18 +459,20 @@ cppconfig 里只放 `level_id` 指路，世界名、种子、游戏模式、作�
 
 | 资产 | 路径 | 规格 |
 | --- | --- | --- |
+| 源图 | `assets/source-icon.png` | 1254×1254，**唯一权威来源**，随仓库入库 |
 | ICO | `assets/icon.ico` | 16 / 24 / 32 / 48 / 64 / 128 / 256，RGBA，圆角透明 |
 | 大图 | `assets/icon.png` | 512×512，圆角透明 |
 | 品牌图 | `src/renderer/assets/brand.png` | 63×63（标题栏显示 21px），直角 |
 
-换图只需重跑生成脚本（要求源图为正方形）：
+换图：把新图存成 `assets/source-icon.png`，然后重跑脚本（要求源图为正方形）：
 
 ```powershell
-python tools\build-icons.py --source "D:\path\to\icon.png"
+python tools\build-icons.py
 ```
 
 三个尺度层面的取舍：
 
+- **源图必须入库**：源图原先只放在 Blender 工程目录，该目录被改过一次名（`MCDS图标` → `29 MCDS图标`），脚本默认路径当场失效。图片只存在仓库外，换机器或整理目录就会让资产生成断链。
 - **七个尺度而不是一张**：Windows 在不同位置取不同尺度（16 任务栏、32 资源管理器、256 大图标视图），只给一张让系统自己缩，小尺寸会糊成色块。
 - **圆角由脚本切，不是让系统加**：ICO 的 alpha 通道就是图标形状，Windows 不会替直角位图补圆角。不切的话任务栏上就是个生硬直角方块。半径还得分尺寸取（16px 取 19%），否则小图标上圆角看不出来。
 - **品牌图不切圆角**：它放在已有 `border-radius` 的 21px 容器里，位图再切会叠出双重圆角。

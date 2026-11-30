@@ -617,12 +617,22 @@ pub fn route(req: Request) -> AppResult<Value> {
             "games": path_string(config::games_dir(), "游戏安装目录")?,
             "stage": path_string(config::stage_dir(), "解压暂存目录")?,
         })),
+        // ── 校验：同步解析参数，真正的读盘/删除在后台线程，结果走 stdout 通知 ──
+        //
+        // 与导出同款节奏：这里只做「能立刻判定对错」的事（参数、清单格式），
+        // 返回 `{ started: true }` 后立即交还主循环，校验线程通过
+        // `download.check.progress / done / failed / cancelled` 四条通知汇报进度与结局。
         "download.check" => {
             let stage = PathBuf::from(req.str_param("stage")?);
             let patch_text = req.str_param("patchText")?;
             // 暂存目录由调用方（主进程）先建好；不存在是调用顺序错误，直接报错
-            let report = crate::download::check(&stage, &patch_text)?;
-            Ok(serde_json::to_value(report)?)
+            crate::download::start_check(&stage, &patch_text)?;
+            Ok(json!({ "started": true }))
+        }
+        "download.check.cancel" => {
+            // 幂等：没有任务时也返回成功，前端不必先查询再取消
+            crate::download::cancel_check()?;
+            Ok(json!({ "cancelled": true }))
         }
         "download.commit" => {
             let stage = PathBuf::from(req.str_param("stage")?);

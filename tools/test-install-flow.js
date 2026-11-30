@@ -247,6 +247,11 @@ function startCore(localAppData, appData) {
   let buffer = '';
   let nextId = 1;
   const pending = new Map();
+  // 无 id 的 notification：按 method 排队缓存，等待者按 method 精确匹配唤醒。
+  // 不能「谁先来喂谁」——progress 先于 done 到达，会误喂 done 的等待者，
+  // 造成「已拿到结果」的假象，随后 commit 与仍在跑的 check 线程抢目录。
+  const notificationQueues = new Map();
+  const notificationWaiters = [];
   let ready = false;
 
   child.stdout.setEncoding('utf8');
@@ -267,6 +272,22 @@ function startCore(localAppData, appData) {
       }
       if (message.method === 'core.ready') {
         ready = true;
+        continue;
+      }
+      if (message.id === undefined) {
+        // notification：同 method 有等待者就喂给它，否则入队缓存
+        const waiterIndex = notificationWaiters.findIndex((w) => w.method === message.method);
+        if (waiterIndex >= 0) {
+          const [waiter] = notificationWaiters.splice(waiterIndex, 1);
+          waiter.resolve({ method: message.method, params: message.params });
+        } else {
+          let queue = notificationQueues.get(message.method);
+          if (!queue) {
+            queue = [];
+            notificationQueues.set(message.method, queue);
+          }
+          queue.push({ method: message.method, params: message.params });
+        }
         continue;
       }
       const entry = pending.get(message.id);
@@ -290,6 +311,31 @@ function startCore(localAppData, appData) {
         await new Promise((r) => setTimeout(r, 50));
       }
       return ready;
+    },
+    // 等待一条 notification。已到达的按 method 入队缓存，未到达的挂队列，
+    // 两条路都会被这里捞到。等待者只被同 method 的通知唤醒。
+    waitForNotification(method, timeoutMs = 15000) {
+      return new Promise((resolve, reject) => {
+        const queue = notificationQueues.get(method);
+        if (queue && queue.length > 0) {
+          const cached = queue.shift();
+          resolve(cached);
+          return;
+        }
+        const timer = setTimeout(() => {
+          const idx = notificationWaiters.findIndex((w) => w.method === method);
+          if (idx >= 0) notificationWaiters.splice(idx, 1);
+          reject(new Error(`等待通知 ${method} 超时（${timeoutMs}ms）`));
+        }, timeoutMs);
+        const waiter = {
+          method,
+          resolve: (value) => {
+            clearTimeout(timer);
+            resolve(value);
+          }
+        };
+        notificationWaiters.push(waiter);
+      });
     },
     stop() {
       try {
@@ -393,11 +439,14 @@ function startCore(localAppData, appData) {
   await installer.extractGameZip(zipPath, stage, { version });
   check('解压后暂存区非空', (await fsp.readdir(stage)).length > 0);
 
-  // 内核 check：校验 + 外层目录裁剪 + 清单即白名单
-  const checkReport = await core.invoke('download.check', {
+  // 内核 check：校验 + 外层目录裁剪 + 清单即白名单（异步，结果走通知）
+  const checkStarted = await core.invoke('download.check', {
     stage,
     patchText: worked
   });
+  check('校验任务已异步启动', checkStarted.started === true);
+  const checkNotification = await core.waitForNotification('download.check.done');
+  const checkReport = checkNotification.params;
   check('内核校验通过', checkReport.ok === true);
   check('内核裁掉了外层构建目录', typeof checkReport.root === 'string' && checkReport.root.length > 0);
   check(
@@ -507,15 +556,18 @@ function startCore(localAppData, appData) {
     : path.join(tamperStage, 'Minecraft.Windows.exe');
   await fsp.writeFile(exePath, 'tampered-content');
 
-  let tamperRejected = false;
+  let tamperStarted = false;
   let tamperMessage = '';
   try {
-    await core.invoke('download.check', { stage: tamperStage, patchText: worked });
+    const started = await core.invoke('download.check', { stage: tamperStage, patchText: worked });
+    tamperStarted = started.started === true;
+    const failed = await core.waitForNotification('download.check.failed');
+    tamperMessage = failed.params.message;
   } catch (error) {
-    tamperRejected = true;
+    // 启动即报错（如暂存目录不存在）也算失败路径被覆盖
     tamperMessage = error.message;
   }
-  check('篡改的文件被内核拒绝', tamperRejected, tamperMessage);
+  check('篡改的文件被内核拒绝', tamperStarted && tamperMessage.length > 0, tamperMessage);
   check('拒绝原因指明具体文件', /Minecraft\.Windows\.exe/.test(tamperMessage), tamperMessage);
   await fsp.rm(tamperStage, { recursive: true, force: true });
 

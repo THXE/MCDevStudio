@@ -16,12 +16,16 @@ use crate::config;
 use crate::error::{AppError, AppResult};
 use crate::game::{now_iso8601, EXE_NAME, MARKER_NAME, PATCH_NAME};
 use crate::hash::Md5;
+use crate::rpc;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// 校验时允许存在的非清单文件：它们由内核自己写入，不参与摘要比对
 const ALLOWED_EXTRA: [&str; 2] = [PATCH_NAME, MARKER_NAME];
@@ -345,6 +349,17 @@ fn list_files(root: &Path) -> AppResult<Vec<PathBuf>> {
 
 /* ────────────────────────────── 校验 ────────────────────────────── */
 
+/// 校验进度通知节流间隔。对齐 `export.rs` 的 150ms 先例：
+/// 再密会把 stdout 刷满、渲染层一路重排；再疏进度条看起来像卡住。
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
+
+/// 同一时刻只允许一个校验任务。存的是当前校验任务的取消标志，
+/// `None` 表示空闲。任务线程自己在结束时清空，保证异常退出时状态不会卡死。
+///
+/// 与导出任务（`export.rs` 的 `ACTIVE`）互不干涉：两个任务的操作对象
+/// 不同（暂存区 vs 目标 zip），没有共享可变资源，可并行。
+static CHECK_ACTIVE: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+
 /// `download.check` 的结果
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -356,73 +371,306 @@ pub struct CheckReport {
     pub root: String,
 }
 
-/// 校验暂存区（契约 3.8）：清单即白名单。
+/// 校验线程的三种结局。
+#[derive(Debug)]
+enum CheckOutcome {
+    Ok(CheckReport),
+    Cancelled,
+    Failed(AppError),
+}
+
+impl From<AppError> for CheckOutcome {
+    fn from(error: AppError) -> Self {
+        CheckOutcome::Failed(error)
+    }
+}
+
+/// 校验暂存区（契约 3.8）：清单即白名单。**同步入口**。
 ///
 /// 1. 拒绝符号链接；
 /// 2. 裁剪出唯一的游戏根目录；
 /// 3. 清单外的文件直接删除，返回删除数量；
 /// 4. 清单内文件逐个 MD5 比对，任一不符即报错。
-pub fn check(stage: &Path, patch_text: &str) -> AppResult<CheckReport> {
-    let patch = parse_patch(patch_text)?;
+///
+/// 仅单测直连；线上请走 [`start_check`]（异步 + 通知）。逻辑本体在
+/// [`check_core`]，这里把取消标志与进度回调都置空。
+fn check_inner(stage: &Path, patch_text: &str) -> AppResult<CheckReport> {
+    match check_core(stage, patch_text, None, None) {
+        CheckOutcome::Ok(report) => Ok(report),
+        // 同步入口不设取消标志，此分支不可达；兜底防编译遗漏
+        CheckOutcome::Cancelled => Err(AppError::internal("校验任务意外取消")),
+        CheckOutcome::Failed(error) => Err(error),
+    }
+}
+
+/// 当前是否已请求取消。
+fn is_cancelled(flag: Option<&AtomicBool>) -> bool {
+    flag.map_or(false, |f| f.load(Ordering::SeqCst))
+}
+
+/// 校验核心：`check_inner` 与校验线程共用的**唯一实现**。
+///
+/// * `flag`：取消标志，为真时在安全点（文件之间）返回 `Cancelled`；
+///   主线程/同步调用传 `None` 表示不可取消。
+/// * `on_progress`：每个已校验清单条目回调一次 `(done, total, current)`，
+///   节流由调用方决定；`None` 表示不关心进度。
+///
+/// 删除清单外文件的阶段不发进度（进度按清单条目推进），但保留安全点取消
+/// 检查：校验是只读 + 删除白名单外文件，重跑幂等，安全点足够。
+fn check_core(
+    stage: &Path,
+    patch_text: &str,
+    flag: Option<&AtomicBool>,
+    mut on_progress: Option<&mut dyn FnMut(usize, usize, &str)>,
+) -> CheckOutcome {
+    let patch = match parse_patch(patch_text) {
+        Ok(patch) => patch,
+        // 清单格式在线程入口已同步预解析过，再失败属于异常
+        Err(err) => return err.into(),
+    };
 
     if !stage.is_dir() {
-        return Err(AppError::not_found(format!(
+        return AppError::not_found(format!(
             "解压暂存目录不存在：{}",
             stage.display()
-        )));
+        ))
+        .into();
     }
-    reject_links(stage)?;
+    if let Err(err) = reject_links(stage) {
+        return err.into();
+    }
 
     // 先裁剪再比对：清单路径相对游戏根目录，不是相对暂存区
-    let root = crop_source_root(stage)?;
+    let root = match crop_source_root(stage) {
+        Ok(root) => root,
+        Err(err) => return err.into(),
+    };
 
     // 清单即白名单：清单外的文件全部删除，防止额外 DLL 被游戏加载
+    let files = match list_files(&root) {
+        Ok(files) => files,
+        Err(err) => return err.into(),
+    };
     let mut removed = 0usize;
-    for file in list_files(&root)? {
-        let relative = relative_posix(&root, &file);
+    for file in &files {
+        if is_cancelled(flag) {
+            return CheckOutcome::Cancelled;
+        }
+        let relative = relative_posix(&root, file);
         if patch.contains(&relative) {
             continue;
         }
         if ALLOWED_EXTRA.iter().any(|name| name.eq_ignore_ascii_case(&relative)) {
             continue;
         }
-        fs::remove_file(&file).map_err(|err| {
+        if let Err(err) = fs::remove_file(file).map_err(|err| {
             AppError::io(format!(
                 "删除清单外文件失败（{}）：{}",
                 err,
                 file.display()
             ))
-        })?;
+        }) {
+            return err.into();
+        }
         removed += 1;
     }
 
-    // 逐文件摘要比对
+    // 逐文件摘要比对：进度按清单条目推进，最后一条强制回调 100%
+    let total = patch.len();
+    let mut done = 0usize;
     for (relative, expected) in patch.entries() {
+        if is_cancelled(flag) {
+            return CheckOutcome::Cancelled;
+        }
         let path = join_relative(&root, relative);
-        let metadata = fs::symlink_metadata(&path).map_err(|_| {
-            AppError::invalid(format!("游戏文件校验失败（文件缺失）：{}", relative))
-        })?;
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(_) => {
+                return AppError::invalid(format!("游戏文件校验失败（文件缺失）：{}", relative)).into();
+            }
+        };
         if !metadata.is_file() || is_link(&path, &metadata) {
-            return Err(AppError::invalid(format!(
+            return AppError::invalid(format!(
                 "游戏文件校验失败（不是普通文件）：{}",
                 relative
-            )));
+            ))
+            .into();
         }
-        let actual = md5_file(&path)?;
-        if actual != *expected {
-            return Err(AppError::invalid(format!(
-                "游戏文件校验失败：{}",
-                relative
-            )));
+        match md5_file(&path) {
+            Ok(actual) => {
+                if actual != *expected {
+                    return AppError::invalid(format!("游戏文件校验失败：{}", relative)).into();
+                }
+            }
+            Err(err) => return err.into(),
+        }
+        done += 1;
+        if let Some(callback) = on_progress.as_mut() {
+            callback(done, total, relative);
         }
     }
 
-    Ok(CheckReport {
+    CheckOutcome::Ok(CheckReport {
         ok: true,
-        file_count: patch.len(),
+        file_count: total,
         removed,
         root: root.to_string_lossy().to_string(),
     })
+}
+
+/* ────────────────────────────── 异步校验 ────────────────────────────── */
+
+/// `download.check` 入口：同步解析参数后起后台线程校验，结果走 stdout 通知。
+///
+/// 与 `export.start_*` 同一思路：校验要读 8 万级文件，几分钟的阻塞会卡死主循环，
+/// 连取消都收不到。这里只做「能立刻判定对错」的事——参数与清单格式——之后
+/// 立即返回 `{ started: true }`，真正的读盘/删除全部交给 `mcdev-check` 线程。
+pub fn start_check(stage: &Path, patch_text: &str) -> AppResult<()> {
+    // 同步预解析：清单格式错误、缺少主程序等，调用方能立刻拿到错误，
+    // 不必等线程启动后才在通知里看到失败。
+    let _patch = parse_patch(patch_text)?;
+    // 暂存目录由调用方先建好：不存在是调用顺序错误，同步暴露，
+    // 别让线程启动后第一条通知就是 failed，界面来不及切进度视图。
+    if !stage.is_dir() {
+        return Err(AppError::not_found(format!(
+            "解压暂存目录不存在：{}",
+            stage.display()
+        )));
+    }
+
+    // 同一条路径下只允许一个校验任务。
+    let flag = Arc::new(AtomicBool::new(false));
+    {
+        let mut slot = CHECK_ACTIVE
+            .lock()
+            .map_err(|_| AppError::internal("校验任务状态不可用"))?;
+        if slot.is_some() {
+            return Err(AppError::conflict("已有校验任务在进行中，请等待完成或取消"));
+        }
+        *slot = Some(flag.clone());
+    }
+
+    let owned_stage = stage.to_path_buf();
+    let owned_patch = patch_text.to_string();
+    let spawned = std::thread::Builder::new()
+        .name("mcdev-check".to_string())
+        .spawn(move || {
+            run_check(&owned_stage, &owned_patch, flag);
+            // 无论成败都释放槽位，否则一次 panic 会让校验永久不可用
+            if let Ok(mut slot) = CHECK_ACTIVE.lock() {
+                *slot = None;
+            }
+        });
+
+    if let Err(err) = spawned {
+        // 线程都起不来时必须把槽位还回去，不然界面会一直显示「校验中」
+        if let Ok(mut slot) = CHECK_ACTIVE.lock() {
+            *slot = None;
+        }
+        return Err(AppError::internal(format!("无法启动校验任务：{}", err)));
+    }
+
+    Ok(())
+}
+
+/// 校验线程主体：跑 [`check_core`]，把结果翻译成三条通知之一。
+///
+/// 进度按 150ms 节流：先发一条 0%，随后按条目推进，最后一条必发 100%。
+fn run_check(stage: &Path, patch_text: &str, flag: Arc<AtomicBool>) {
+    let total = match parse_patch(patch_text) {
+        Ok(patch) => patch.len(),
+        // 清单格式在 start_check 里已同步预解析过，再失败属于异常
+        Err(_) => 0,
+    };
+    // 一上来先发一条 0%，让界面立刻从「准备中」切到进度视图
+    notify("download.check.progress", progress_payload(0, total, "", 0));
+
+    let mut last_emit = Instant::now();
+    let mut on_progress = |done: usize, total: usize, current: &str| {
+        // 节流：最后一条必发，否则进度条收不到 100%
+        if last_emit.elapsed() >= PROGRESS_INTERVAL || done == total {
+            notify(
+                "download.check.progress",
+                progress_payload(done, total, current, done),
+            );
+            last_emit = Instant::now();
+        }
+    };
+
+    let outcome = check_core(stage, patch_text, Some(&flag), Some(&mut on_progress));
+
+    match outcome {
+        CheckOutcome::Ok(report) => {
+            let value = match serde_json::to_value(&report) {
+                Ok(value) => value,
+                Err(err) => {
+                    notify("download.check.failed", json!({ "message": err.to_string() }));
+                    return;
+                }
+            };
+            notify("download.check.done", value);
+        }
+        CheckOutcome::Cancelled => {
+            notify("download.check.cancelled", json!({}));
+        }
+        CheckOutcome::Failed(error) => {
+            // kind/code 让调用方区分「包内容不可信（InvalidParam，删缓存重下）」
+            // 与「磁盘状态（Io/NotFound，保留缓存）」，与 JSON-RPC 错误体一致。
+            notify(
+                "download.check.failed",
+                json!({
+                    "message": error.message,
+                    "kind": error.kind.as_str(),
+                    "code": error.kind.code(),
+                }),
+            );
+        }
+    }
+}
+
+/// 校验进度负载。`percent` 按已处理条目数算，总数为 0 视为完成。
+fn progress_payload(done: usize, total: usize, current: &str, counted: usize) -> Value {
+    let percent = if total == 0 {
+        100
+    } else {
+        ((counted as f64 / total as f64) * 100.0).round() as i64
+    };
+    json!({
+        "kind": "check",
+        "percent": percent.clamp(0, 100),
+        "currentFile": current,
+        "done": done,
+        "total": total,
+    })
+}
+
+/// 发一条 JSON-RPC notification 到 stdout。
+///
+/// **必须与 main.rs 主循环与 export 线程共用 stdout 锁**：两个线程各写半行会
+/// 让 JSON 解析失败，前端会看到莫明其妙的协议错误。锁的作用域覆盖
+/// 「序列化 + 写 + flush」整行。
+fn notify(method: &str, params: Value) {
+    let message = rpc::notification(method, params);
+    let _ = crate::write_stdout_line(&message);
+}
+
+/// `download.check.cancel`：置取消标志。无任务也是成功（幂等）。
+pub fn cancel_check() -> AppResult<()> {
+    if let Ok(guard) = CHECK_ACTIVE.lock() {
+        if let Some(flag) = guard.as_ref() {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+    Ok(())
+}
+
+/// 当前是否有校验任务在跑（测试与诊断用）。
+///
+/// 生产链路没有调用方：前端靠「已有校验任务在进行中」的 Conflict 错误感知，
+/// 不必先查询再发起。留着是因为并发/取消的单测需要它。
+#[allow(dead_code)]
+pub fn is_check_running() -> bool {
+    CHECK_ACTIVE.lock().map(|guard| guard.is_some()).unwrap_or(false)
 }
 
 /// 把清单里的 posix 相对路径拼到根目录下
@@ -859,7 +1107,7 @@ mod tests {
     #[test]
     fn check_deletes_extra_files_and_verifies() {
         let (stage, patch) = build_stage("check_ok");
-        let report = check(&stage, &patch).unwrap();
+        let report = check_inner(&stage, &patch).unwrap();
 
         assert!(report.ok);
         assert_eq!(report.file_count, 2);
@@ -876,7 +1124,7 @@ mod tests {
         let exe_md5 = crate::hash::to_hex(&crate::hash::md5(b"exe-bytes"));
         let wrong = crate::hash::to_hex(&crate::hash::md5(b"other"));
         let patch = patch_with(&[(EXE_NAME, exe_md5.as_str()), ("data/a.dll", wrong.as_str())]);
-        let err = check(&stage, &patch).unwrap_err();
+        let err = check_inner(&stage, &patch).unwrap_err();
         assert!(
             err.message.contains("游戏文件校验失败：data/a.dll"),
             "实际：{}",
@@ -890,7 +1138,7 @@ mod tests {
         let (stage, _) = build_stage("check_missing");
         let exe_md5 = crate::hash::to_hex(&crate::hash::md5(b"exe-bytes"));
         let patch = patch_with(&[(EXE_NAME, exe_md5.as_str()), ("data/missing.dll", EXE_MD5)]);
-        let err = check(&stage, &patch).unwrap_err();
+        let err = check_inner(&stage, &patch).unwrap_err();
         assert!(err.message.contains("文件缺失"), "实际：{}", err.message);
         let _ = fs::remove_dir_all(&stage);
     }

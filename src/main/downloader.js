@@ -61,10 +61,34 @@ class DownloadCancelledError extends DownloadError {
 class DownloadControl {
   constructor() {
     this.cancelled = false;
+    this._cancelListeners = [];
   }
 
   cancel() {
     this.cancelled = true;
+    const listeners = this._cancelListeners;
+    this._cancelListeners = [];
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch {
+        /* 单个监听器失败不影响其它监听与取消语义本身 */
+      }
+    }
+  }
+
+  /**
+   * 注册取消回调：`cancel()` 被调用时同步触发。
+   * 返回注销函数。下载器用它给「建连/等响应头」等未决网络阶段挂中断钩子——
+   * 只靠数据流里的检查，卡在连接建立前时取消会永远不生效。
+   */
+  onCancel(listener) {
+    if (typeof listener !== 'function') return () => {};
+    this._cancelListeners.push(listener);
+    return () => {
+      const index = this._cancelListeners.indexOf(listener);
+      if (index >= 0) this._cancelListeners.splice(index, 1);
+    };
   }
 
   /** 下载器在关键点调用；已取消则立刻抛 DownloadCancelledError */
@@ -106,8 +130,11 @@ function md5File(filePath) {
  * 默认传输层：打开一个 GET 响应流。
  * client 未注入时使用；注入的 client 只需提供 request(url, { method, headers }) → Promise<
  * { statusCode, headers, stream }>，便于测试或无代理时替换实现。
+ *
+ * control 传入时，在「建连 / 等响应头」阶段也能被 `cancel()` 中断：
+ * 该阶段没有数据流可供下载器检查取消标志，只能靠这里主动 destroy 请求。
  */
-function openResponseStream(urlString, headers, timeoutMs) {
+function openResponseStream(urlString, headers, timeoutMs, control) {
   return new Promise((resolve, reject) => {
     let target;
     try {
@@ -132,6 +159,25 @@ function openResponseStream(urlString, headers, timeoutMs) {
       resolve({ statusCode: response.statusCode, headers: response.headers, stream: response });
     });
 
+    // 建连/等响应头阶段不可被数据流检查取消，这里直接中断请求。
+    // 不依赖 `request.destroy(err)` 触发 'error' 事件——等响应头阶段 destroy
+    // 是否带出 error 不可靠，直接在监听器里 settle 掉 Promise 并清理 socket。
+    let offCancel = null;
+    const cancelHandler = () => {
+      if (settled) return;
+      settled = true;
+      if (offCancel) offCancel();
+      try {
+        request.destroy();
+      } catch {
+        /* 请求可能已结束 */
+      }
+      reject(new DownloadCancelledError());
+    };
+    if (control && typeof control.onCancel === 'function') {
+      offCancel = control.onCancel(cancelHandler);
+    }
+
     request.setTimeout(timeoutMs || HeaderTimeoutMs, () => {
       request.destroy(
         new DownloadError(
@@ -143,6 +189,7 @@ function openResponseStream(urlString, headers, timeoutMs) {
     });
 
     request.on('error', (error) => {
+      if (offCancel) offCancel();
       if (settled) return;
       settled = true;
       if (error instanceof DownloadError) {
@@ -283,7 +330,7 @@ async function downloadManaged(client, url, destPath, options = {}) {
   const openStream = (targetUrl, headers) =>
     client && typeof client.request === 'function'
       ? client.request(targetUrl, { method: 'GET', headers })
-      : openResponseStream(targetUrl, headers, HeaderTimeoutMs);
+      : openResponseStream(targetUrl, headers, HeaderTimeoutMs, control);
 
   let lastError = null;
 

@@ -13,7 +13,8 @@
 
     python tools/build-icons.py --source "D:\\path\\to\\icon.png"
 
-默认源图指向当前使用的 Blender 出图；不复现历史出图时用 --source 覆盖。
+默认源图 `assets/source-icon.png` 随仓库入库，因此换机器、换盘符都能直接复现。
+外部出图路径不稳定（Blender 工程目录改过一次名），所以不把它当默认值。
 """
 
 import argparse
@@ -47,9 +48,10 @@ PREVIEW_SIZE = 512
 BRAND_DISPLAY_SIZE = 21
 BRAND_SCALE = 3
 
-DEFAULT_SOURCE = Path(r"D:\BlenderDwnload\项目\MCDS图标\输出\未命名.png")
-
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "assets"
+
+# 源图随仓库入库，是唯一权威来源。
+DEFAULT_SOURCE = OUTPUT_DIR / "source-icon.png"
 
 # 品牌图必须落在渲染层目录内：index.html 走 file:// 加载，
 # 跨到仓库根的相对路径在 file 协议下会被 CSP 的 'self' 判成外域。

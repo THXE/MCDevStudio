@@ -754,8 +754,10 @@ function registerAuthAndDownloadIpc(ctx) {
     //
     // 分工：解压只能在 Node 侧做（Rust 零依赖没有 zip 库），
     //       校验与提交交给内核（文件系统操作是内核职责，且它已有 md5）。
-    // 内核的 commit 会自己写 patch.json 与 .mcdev-game.json，并清暂存区，
-    // 因此给 installer 传一个「只解压、不写元数据」的提交回调。
+    // 校验走 `download.check`（异步后台线程，逐文件 MD5 + 白名单清理），
+    // 提交走 `download.commit`（自己写 patch.json 与 .mcdev-game.json，并清暂存区），
+    // 因此给 installer 传一个「只解压、不写元数据」的校验/提交回调。内核不可用
+    // 或未实现对应方法时，校验与提交各自降级回 Node 侧实现（语义不变）。
     //
     // registration 记录内核的登记结果（见 kernelCommit）：commit 成功但登记
     // 失败时，这里要把事实带给界面，不能让用户以为进了列表却找不到。
@@ -829,11 +831,131 @@ function registerAuthAndDownloadIpc(ctx) {
       control,
       // 用包装后的 emit：只影响 done 事件的文案与附加字段，其余进度原样透传
       onProgress: emitProgress,
+      // 校验交给内核 download.check（异步后台线程 + 通知），与 commit 同源：
+      // 内核不可用或未实现时降级回 Node 侧 verifyGameFiles。
+      // patchText 在这里闭包捕获，verify 的签名仍是 installer 约定的
+      // (stage, hashes, { control, onProgress, version })。
+      verify: (stageDir, hashes, verifyOptions) =>
+        kernelVerify(stageDir, hashes, patchText, verifyOptions),
       // 元数据与提交都交给内核：内核会自己写 patch.json 与 .mcdev-game.json，
       // installer 若同时也写一遍，两处字段一旦漂移就会不一致。
       commitHandlesMetadata: true,
       commit: kernelCommit
     });
+  }
+
+  /**
+   * 用内核的异步校验替换 Node 侧 verifyGameFiles（契约 3.8 的「校验」落进内核）。
+   *
+   * 流程：invoke `download.check` 拿到 `{ started: true }` 后，内核在后台线程
+   * 做「拒绝符号链接 → 裁剪根目录 → 清单外删文件 → 逐文件 MD5」，结果走
+   * `download.check.progress / done / failed / cancelled` 通知，本函数负责翻译：
+   *
+   *   - progress      按会话约定映射为 `{ stage: 'check', fraction: percent/100, ... }`，
+   *                   渲染层据此显示百分比进度条（字节提示隐藏）。
+   *   - done          校验通过，installer 忽略 verify 返回值。
+   *   - failed        带 kind/code（与 JSON-RPC 错误体一致）：
+   *                   InvalidParam = 包内容不可信（MD5 不符/缺文件/符号链接/无唯一根）
+   *                   → GAME_VERIFY_FAILED + deleteCache，installer 删 zip 并追加
+   *                   「重试将重新下载」；Io/NotFound = 磁盘状态 → GAME_IO，保留缓存。
+   *   - cancelled     内核侧已取消 → DownloadCancelledError，外层归一为 cancelled 终态。
+   *
+   * 取消：安装流程的 control 由主进程持有，这里每 200ms 轮询一次，一旦被取消就
+   * fire-and-forget 调内核 `download.check.cancel`（幂等），并抛 DownloadCancelledError。
+   *
+   * 监听时序：先挂 notification/exit 监听再 invoke，防住「内核在线程启动瞬间就发
+   * 0% 进度、invoke 响应还没回来」的丢通知竞态。
+   *
+   * 降级：内核未就绪或未实现该方法（/未实现的方法/）时回退 Node 侧 verifyGameFiles，
+   * 语义与行为完全一致（GAME_VERIFY_FAILED + deleteCache）。
+   *
+   * @param {string} stageDir 已解压的暂存目录
+   * @param {Map<string,string>} hashes 清单（路径 → md5），传给降级路径
+   * @param {string} patchText patch.json 原文（内核在校验线程里自己解析）
+   * @param {object} options { control, onProgress, version }
+   */
+  async function kernelVerify(stageDir, hashes, patchText, { control, onProgress, version }) {
+    const core = ctx.getCoreClient();
+    const fallback = () => installer.verifyGameFiles(stageDir, hashes, { control, onProgress, version });
+    if (!core) return fallback();
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        core.removeListener('notification', onNotification);
+        core.removeListener('exit', onExit);
+        if (poll) clearInterval(poll);
+      };
+      const settle = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        fn(value);
+      };
+      const onNotification = (method, params) => {
+        if (method === 'download.check.progress') {
+          // 内核进度是「已完成清单条目数 / 总数」的百分比，渲染层据此画条。
+          // received/total 传 0：渲染层 `total>0 || received>0` 才显示字节提示，
+          // 内核没有字节口径，隐藏提示只留百分比条与阶段文案。
+          if (typeof onProgress === 'function' && params && typeof params.percent === 'number') {
+            const fraction = Math.min(1, Math.max(0, params.percent / 100));
+            onProgress({
+              stage: 'check',
+              version: version || null,
+              received: 0,
+              total: 0,
+              fraction,
+              message: '校验游戏文件'
+            });
+          }
+          return;
+        }
+        if (method === 'download.check.done') {
+          settle(resolve, params);
+        } else if (method === 'download.check.failed') {
+          settle(reject, mapCheckFailed(params));
+        } else if (method === 'download.check.cancelled') {
+          settle(reject, new downloader.DownloadCancelledError());
+        }
+      };
+      // 内核崩溃：不能一直挂到超时，立刻失败（installer 会清暂存区，外层报错）
+      const onExit = () => settle(reject, new Error('校验进程意外退出'));
+      // 用户取消：轮询发现后通知内核停止，本地直接按取消终态处理
+      const poll = setInterval(() => {
+        if (control && control.cancelled) {
+          // fire-and-forget：内核可能正在退出，cancel 失败不影响本地取消语义
+          core.invoke('download.check.cancel').catch(() => {});
+          settle(reject, new downloader.DownloadCancelledError());
+        }
+      }, 200);
+      core.on('notification', onNotification);
+      core.on('exit', onExit);
+      // 先挂监听再发起：内核线程可能在响应返回前就发第一条 0% 进度，
+      // 监听已就位才能收到，界面才能立刻切进度视图。
+      core.invoke('download.check', { stage: stageDir, patchText }).catch((error) => {
+        if (error && /未实现的方法/.test(error.message || '')) {
+          // 旧内核：退回 Node 侧校验，语义不变
+          settle(resolve, fallback());
+        } else {
+          // 参数/清单错误等同步失败直接透传（与 kernelCommit 口径一致）
+          settle(reject, error);
+        }
+      });
+    });
+  }
+
+  /**
+   * 把内核 `download.check.failed` 通知翻译成 installer 能识别的错误。
+   * kind/code 与 JSON-RPC 错误体一致（AppError.to_json）。
+   */
+  function mapCheckFailed(params = {}) {
+    const message = params.message || '游戏文件校验失败';
+    // InvalidParam：包内容不可信（MD5 不符 / 文件缺失 / 符号链接 / 无唯一游戏根）
+    if (params.kind === 'InvalidParam') {
+      return new installer.InstallError(message, 'GAME_VERIFY_FAILED', { deleteCache: true });
+    }
+    // Io / NotFound / 其它：磁盘状态问题，保留缓存重试
+    return new installer.InstallError(message, 'GAME_IO');
   }
 
   /** 解析下载目录：优先内核给的，内核未就绪时用临时目录兜底 */

@@ -1209,6 +1209,11 @@ async function testDownloader() {
       response.end();
       return;
     }
+    if (mode === 'hang') {
+      // 模拟服务器建立连接后永不回响应头（DNS/建连后续的等头挂起）
+      // 不写任何数据，测试取消必须能中断这段未决等待
+      return;
+    }
 
     const start = range ? Number.parseInt(/bytes=(\d+)-/.exec(range)[1], 10) : 0;
     const body = payload.subarray(start);
@@ -1338,6 +1343,39 @@ async function testDownloader() {
         cancelError.code === 'DOWNLOAD_CANCELLED',
       '取消时抛 DownloadCancelledError（code=DOWNLOAD_CANCELLED）'
     );
+
+    // 9.7b 建连/等响应头阶段取消：连接建立但服务器永不回响应头，
+    // 中途点取消必须立刻中断，而不是永久挂起（曾实测卡死且取消无效）
+    const hangTarget = path.join(downloads, 'hang.bin');
+    const hangControl = new downloader.DownloadControl();
+    let hangError = null;
+    let hangSettledAt = 0;
+    mode = 'hang';
+    const hangStart = Date.now();
+    try {
+      const hangPromise = downloader.downloadManaged(
+        null,
+        `http://127.0.0.1:${port}/hang.bin`,
+        hangTarget,
+        { control: hangControl }
+      );
+      // 等 80ms 确保请求已发出并进入等待响应头的未决阶段
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      hangControl.cancel();
+      await hangPromise;
+    } catch (error) {
+      hangError = error;
+    } finally {
+      hangSettledAt = Date.now() - hangStart;
+    }
+    ok(
+      hangError !== null &&
+        hangError instanceof downloader.DownloadCancelledError &&
+        hangError.code === 'DOWNLOAD_CANCELLED',
+      '等响应头阶段取消立即抛 DownloadCancelledError'
+    );
+    ok(hangSettledAt < 3000, `取消在 3 秒内生效（实际 ${hangSettledAt}ms），不会永久挂起`);
+    mode = 'range';
 
     // 9.8 无摘要时的已有文件复用：可读即复用，坏文件应删掉重下
     const reuseTarget = path.join(downloads, 'reuse.bin');
