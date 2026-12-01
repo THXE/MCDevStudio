@@ -156,6 +156,9 @@ impl Md5 {
 }
 
 /// 一次性算一段内存的摘要。
+///
+/// 生产路径用增量接口 [`Md5`] 边读边算；本函数仅单测与便捷场景使用。
+#[cfg(test)]
 pub fn md5(data: &[u8]) -> [u8; 16] {
     let mut hasher = Md5::new();
     hasher.update(data);

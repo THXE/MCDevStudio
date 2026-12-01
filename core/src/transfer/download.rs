@@ -394,6 +394,7 @@ impl From<AppError> for CheckOutcome {
 ///
 /// 仅单测直连；线上请走 [`start_check`]（异步 + 通知）。逻辑本体在
 /// [`check_core`]，这里把取消标志与进度回调都置空。
+#[cfg(test)]
 fn check_inner(stage: &Path, patch_text: &str) -> AppResult<CheckReport> {
     match check_core(stage, patch_text, None, None) {
         CheckOutcome::Ok(report) => Ok(report),

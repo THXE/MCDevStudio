@@ -31,6 +31,8 @@ pub enum Nbt {
 }
 
 impl Nbt {
+    /// 仅单测用于断言写入结果，生产路径直接构造/写入。
+    #[cfg(test)]
     pub fn get(&self, key: &str) -> Option<&Nbt> {
         match self {
             Nbt::Compound(entries) => entries.iter().find(|(k, _)| k == key).map(|(_, v)| v),
@@ -38,6 +40,7 @@ impl Nbt {
         }
     }
 
+    #[cfg(test)]
     pub fn as_long(&self) -> Option<i64> {
         match self {
             Nbt::Long(v) => Some(*v),
@@ -48,10 +51,12 @@ impl Nbt {
         }
     }
 
+    #[cfg(test)]
     pub fn as_i32(&self) -> Option<i32> {
         self.as_long().map(|v| v as i32)
     }
 
+    #[cfg(test)]
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Nbt::String(s) => Some(s),
@@ -59,6 +64,7 @@ impl Nbt {
         }
     }
 
+    #[cfg(test)]
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Nbt::Byte(v) => Some(*v != 0),

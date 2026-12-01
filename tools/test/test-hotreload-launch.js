@@ -305,7 +305,14 @@ try {
     path.join(devDir, 'mcdevHotReloadScript', 'hotReloadConfig.py'),
     'utf8'
   );
-  check('配置写入本次键码', cfgSource.includes('RELOAD_KEY = 119'), cfgSource.slice(0, 200));
+  // 键码从 test.start 的实际返回读取，不硬编码 F8：
+  // 用户可能在设置里改过热重载按键，硬编码会让该断言在非默认配置下假失败。
+  const expectedKey = started.result.hotReloadKey;
+  check(
+    '配置写入本次键码',
+    cfgSource.includes(`RELOAD_KEY = ${expectedKey}`),
+    `期望 RELOAD_KEY = ${expectedKey}，实际片段：${cfgSource.slice(0, 200)}`
+  );
 
   const dirsMatch = cfgSource.match(/TARGET_MOD_DIRS = \[(.*)\]/);
   const targetDirs = dirsMatch

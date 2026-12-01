@@ -142,14 +142,6 @@ pub fn downloads_dir() -> AppResult<PathBuf> {
     Ok(data_root()?.join("downloads"))
 }
 
-/// 解压暂存区：`%LOCALAPPDATA%\MCDevStudio\stage\`
-///
-/// 主进程把 zip 解到这里，内核校验通过后再同卷 rename 到 `games/<version>`。
-/// **必须与 `games/` 同卷**，否则 rename 会退化成跨卷拷贝，失去原子性。
-pub fn stage_dir() -> AppResult<PathBuf> {
-    Ok(data_root()?.join("stage"))
-}
-
 /// 热重载按键的合法码段（官方 `KeyBoardType` 枚举，`mod.common.minecraftEnum`）。
 ///
 /// 只收录能作为**独立单键**使用的键盘码。排除：

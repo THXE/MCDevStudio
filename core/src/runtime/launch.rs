@@ -256,38 +256,6 @@ fn pack_dir_name(root: &Path, uuid: &str) -> Option<String> {
     None
 }
 
-fn base64(data: &[u8]) -> String {
-    const TABLE: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in data.chunks(3) {
-        let b = [
-            chunk[0],
-            *chunk.get(1).unwrap_or(&0),
-            *chunk.get(2).unwrap_or(&0),
-        ];
-        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
-        out.push(TABLE[(n >> 18) as usize & 63] as char);
-        out.push(TABLE[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[(n >> 6) as usize & 63] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[n as usize & 63] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
-/// room_id = user_id | 0x80000000
-pub fn derive_room_id(user_id: u64) -> u64 {
-    user_id | 0x8000_0000
-}
-
 /// 一个被成功注入的包。
 ///
 /// 携带 uuid 与 version 是为了让「写世界包清单」这一步不再靠目录名反查——
@@ -1016,7 +984,6 @@ fn spawn_pipe_reader<R: std::io::Read + Send + 'static>(mut reader: R, channel: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::io::hash::md5;
 
     fn sample_req() -> LaunchRequest {
         LaunchRequest {
@@ -1032,36 +999,6 @@ mod tests {
             reload_key: default_reload_key(),
             reload_notify: default_true(),
         }
-    }
-
-    #[test]
-    fn md5_matches_known_vectors() {
-        let cases = [
-            ("", "d41d8cd98f00b204e9800998ecf8427e"),
-            ("a", "0cc175b9c0f1b6a831c399e269772661"),
-            ("abc", "900150983cd24fb0d6963f7d28e17f72"),
-            ("message digest", "f96b697d7cb7938d525a2f31aaf161d0"),
-        ];
-        for (input, expected) in cases {
-            let digest = md5(input.as_bytes());
-            let hex: String = digest.iter().map(|b| format!("{:02x}", b)).collect();
-            assert_eq!(hex, expected, "输入 {:?}", input);
-        }
-    }
-
-    #[test]
-    fn base64_encodes_correctly() {
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"f"), "Zg==");
-        assert_eq!(base64(b"fo"), "Zm8=");
-        assert_eq!(base64(b"foo"), "Zm9v");
-        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
-    }
-
-    #[test]
-    fn room_id_sets_high_bit() {
-        assert_eq!(derive_room_id(1), 0x8000_0001);
-        assert_eq!(derive_room_id(0x1234), 0x8000_1234);
     }
 
     /// 配置必须是极简结构：只有 4 个键，room_info 为空对象

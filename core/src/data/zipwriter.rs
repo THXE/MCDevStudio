@@ -92,7 +92,8 @@ impl ZipWriter {
             .unwrap_or(false)
     }
 
-    /// 已写入条目数
+    /// 已写入条目数（仅单测用于断言，生产不需要）
+    #[cfg(test)]
     pub fn entry_count(&self) -> usize {
         self.entries.len()
     }

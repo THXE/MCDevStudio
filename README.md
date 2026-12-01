@@ -192,10 +192,9 @@ node node_modules\electron\cli.js . --eval=home --eval-file=probe/probe-brand.js
 > ④ 内核单测随功能改造持续增长（新增路由通常自带新测试）。
 > 以各脚本自己打印的输出为准，不要拿上面任何一个数字当回归门禁。
 
-> `test-hotreload-launch.js` 有一项断言**硬编码**期望热重载按键为 F8：`tools/test/test-hotreload-launch.js:308`
-> 断言生成的配置里含 `RELOAD_KEY = 119`。
-> 若设置里改过按键，该项会失败——本机实测：把 `config.json` 的 `hotReloadKey` 改成 `72`（H）后该项失败，23 项里只过 22 项。
-> 这是测试依赖环境配置，不是业务缺陷；还原默认 F8 后全绿。正解是测试改为动态读取配置，本轮只在文档补注。
+> `test-hotreload-launch.js` 曾有一项断言**硬编码**期望热重载按键为 F8（`RELOAD_KEY = 119`），
+> 设置里改过按键时会假失败（本机实测：`hotReloadKey` 改成 `72` 后 23 项里只过 22 项）。
+> **已修复**：断言改为从 `test.start` 返回的 `hotReloadKey` 动态读取，任意按键配置下 23 项全绿。
 
 > **并行跑 `cargo test` 会产生假失败**：`template` 的测试夹具用 `std::env::temp_dir()` + **固定名目录**，
 > 开头会 `remove_dir_all` 同名目录。多个进程共用同一个 `%TMP%` 并行跑测试时会互相删夹具，
