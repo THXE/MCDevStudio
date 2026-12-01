@@ -948,7 +948,9 @@ function registerIpc() {
   ipcMain.handle('core:invoke', async (_event, method, params) => {
     const payload = params || {};
     if (method === 'project.create' || method === 'template.list') {
-      const builtinRoot = resolveBuiltinRoot(ROOT);
+      // 打包态必须按资源根拼路径：内置模板在 resources/templates，
+      // 不在 app.asar 里（Rust 内核读不了 asar 内部）。
+      const builtinRoot = resolveBuiltinRoot(ROOT, resourceRoot());
       // 前端显式传了就不覆盖：留出让上层（如自测脚本）指定自定义模板目录的余地。
       // 不存在 templates/ 时不注入，由内核按「内置模板不存在」处理。
       if (builtinRoot && payload.builtinRoot === undefined) {
@@ -1015,10 +1017,12 @@ function registerIpc() {
 
   // 模板：解压与文件对话框在主进程，校验与转正走内核（见 docs/模板系统.md 第五节）。
   // appRoot 决定内置模板目录 templates/ 的位置，打包态与开发态都要能定位。
+  // 打包态额外给 resourceRoot：内置模板在 resources/templates，不在 app.asar 里。
   templateDisposer = registerTemplateIpc({
     getMainWindow: () => mainWindow,
     getCoreClient: () => core,
-    appRoot: ROOT
+    appRoot: ROOT,
+    resourceRoot: resourceRoot()
   });
 }
 
