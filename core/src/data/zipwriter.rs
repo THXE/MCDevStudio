@@ -97,11 +97,6 @@ impl ZipWriter {
         self.entries.len()
     }
 
-    /// 已写入字节数（文件数据部分）
-    pub fn data_bytes(&self) -> u64 {
-        self.bytes.load(Ordering::Relaxed)
-    }
-
     /// 写一个目录条目。名字以 `/` 结尾（zip 惯例，解压器据此识别目录）。
     pub fn add_dir(&mut self, name: &str) -> AppResult<()> {
         let normalized = normalize_entry_name(name, true);

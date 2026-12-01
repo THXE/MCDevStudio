@@ -320,11 +320,6 @@ pub fn current_user_label() -> Option<String> {
     }
 }
 
-/// 是否已接入真实登录态（供前端显示状态）
-pub fn is_authenticated() -> bool {
-    signed_credentials().is_some()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

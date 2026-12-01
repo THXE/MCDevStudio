@@ -1,7 +1,6 @@
 //! 运行态：当前测试会话。同一时间只允许一个测试在跑。
 
 use crate::error::{AppError, AppResult};
-use crate::runtime::launcher_server::LauncherServer;
 use crate::runtime::launch::{self, LaunchRequest};
 use crate::runtime::logserver::LogServer;
 use crate::domain::project;
@@ -25,8 +24,6 @@ pub struct Session {
     pub log_session_id: u64,
     /// 日志服务器必须随会话存活，否则端口会被释放、游戏连不上
     pub log_server: LogServer,
-    /// 启动器 RPC 端口。游戏靠它完成初始化，**失效会导致游戏崩溃**
-    pub launcher_server: LauncherServer,
 }
 
 /// 全局运行态。单进程内唯一。
@@ -403,7 +400,6 @@ pub fn start(
         login_token,
         user_id,
         actual_launcher_port,
-        actual_log_port,
     ) {
         Ok(prepared) => prepared,
         Err(err) => {
@@ -472,7 +468,6 @@ pub fn start(
             started_at: crate::domain::game::now_iso8601(),
             log_session_id,
             log_server,
-            launcher_server,
         });
     }
 

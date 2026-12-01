@@ -2,7 +2,6 @@
 //!
 //! 错误码见 `ErrorKind::code()`，前端按 `kind` 分支。
 
-use serde::Serialize;
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,10 +9,6 @@ pub enum ErrorKind {
     InvalidParam,
     NotFound,
     Conflict,
-    AuthRequired,
-    AuthExpired,
-    AuthChallenge,
-    Network,
     Io,
     Unsupported,
     Internal,
@@ -25,13 +20,9 @@ impl ErrorKind {
             ErrorKind::InvalidParam => 1,
             ErrorKind::NotFound => 2,
             ErrorKind::Conflict => 3,
-            ErrorKind::AuthRequired => 4,
-            ErrorKind::AuthExpired => 5,
-            ErrorKind::AuthChallenge => 6,
-            ErrorKind::Network => 7,
-            ErrorKind::Io => 8,
-            ErrorKind::Unsupported => 9,
-            ErrorKind::Internal => 10,
+            ErrorKind::Io => 4,
+            ErrorKind::Unsupported => 5,
+            ErrorKind::Internal => 6,
         }
     }
 
@@ -40,10 +31,6 @@ impl ErrorKind {
             ErrorKind::InvalidParam => "InvalidParam",
             ErrorKind::NotFound => "NotFound",
             ErrorKind::Conflict => "Conflict",
-            ErrorKind::AuthRequired => "AuthRequired",
-            ErrorKind::AuthExpired => "AuthExpired",
-            ErrorKind::AuthChallenge => "AuthChallenge",
-            ErrorKind::Network => "Network",
             ErrorKind::Io => "Io",
             ErrorKind::Unsupported => "Unsupported",
             ErrorKind::Internal => "Internal",
@@ -94,10 +81,6 @@ impl AppError {
         Self::new(ErrorKind::Io, message)
     }
 
-    pub fn unsupported(message: impl Into<String>) -> Self {
-        Self::new(ErrorKind::Unsupported, message)
-    }
-
     pub fn to_json(&self) -> serde_json::Value {
         let mut error = serde_json::json!({
             "code": self.kind.code(),
@@ -145,10 +128,3 @@ impl From<serde_json::Error> for AppError {
 }
 
 pub type AppResult<T> = Result<T, AppError>;
-
-/// 供 future 阶段使用的可序列化错误体
-#[derive(Serialize)]
-pub struct ErrorPayload {
-    pub code: i32,
-    pub message: String,
-}

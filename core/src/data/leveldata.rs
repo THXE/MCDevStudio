@@ -148,17 +148,6 @@ impl<'a> Reader<'a> {
         Ok(String::from_utf8_lossy(bytes).to_string())
     }
 
-    /// 读 named tag：类型 + 名称 + 值
-    fn named(&mut self) -> AppResult<(String, Nbt)> {
-        let tag_type = self.u8()?;
-        if tag_type == TAG_END {
-            return Ok((String::new(), Nbt::Byte(0)));
-        }
-        let name = self.string()?;
-        let value = self.payload(tag_type)?;
-        Ok((name, value))
-    }
-
     fn payload(&mut self, tag_type: u8) -> AppResult<Nbt> {
         match tag_type {
             TAG_BYTE => Ok(Nbt::Byte(self.u8()? as i8)),

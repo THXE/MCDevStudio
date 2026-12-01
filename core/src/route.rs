@@ -611,11 +611,12 @@ pub fn route(req: Request) -> AppResult<Value> {
         }
 
         // ── 下载安装：路径规划、校验、原子提交 ──
+        // 只返回主进程实际消费的路径：downloads 用于缓存落点，
+        // games 作为安装根的兜底。auth / stage 不在此暴露（主进程
+        // 不经此通道取用，避免契约与实现漂移）。
         "download.paths" => Ok(json!({
-            "auth": path_string(config::auth_dir(), "登录凭据目录")?,
             "downloads": path_string(config::downloads_dir(), "下载缓存目录")?,
             "games": path_string(config::games_dir(), "游戏安装目录")?,
-            "stage": path_string(config::stage_dir(), "解压暂存目录")?,
         })),
         // ── 校验：同步解析参数，真正的读盘/删除在后台线程，结果走 stdout 通知 ──
         //
@@ -732,10 +733,6 @@ pub fn route(req: Request) -> AppResult<Value> {
                     .get("renderEngine")
                     .and_then(Value::as_u64)
                     .unwrap_or(0) as u8,
-                fresh_world: req
-                    .get("freshWorld")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
                 world: world_options,
                 // PRD 6.2「加载模组」：当前项目之外要一起加载的项目 id
                 mod_project_ids: req

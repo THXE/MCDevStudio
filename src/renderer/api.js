@@ -1,6 +1,8 @@
 /* ============================================================
    api.js — 业务内核调用封装
-   所有对 sidecar 的调用都从这里走，便于统一错误处理与降级。
+   主窗口所有对 sidecar 的调用都从这里走，便于统一错误处理与降级。
+   日志子窗口是独立窗口、不加载本模块，直接走 window.mcdev.invoke，
+   因此本层不含日志相关封装。
    ============================================================ */
 
 const core = window.mcdev;
@@ -29,8 +31,6 @@ export async function tryCall(method, params = {}, fallback = null) {
 
 export const api = {
   // ── 系统 ──
-  status: () => call('core.status'),
-  coreStatus: () => core?.coreStatus?.() ?? Promise.resolve({ running: false }),
   getConfig: () => call('core.config.get'),
   setConfig: (config) => call('core.config.set', { config }),
 
@@ -62,8 +62,6 @@ export const api = {
   // ── 世界 ──
   listWorlds: () => call('world.list'),
   bindWorld: (payload) => call('world.bind', payload),
-  unbindWorld: (levelId) => call('world.unbind', { levelId }),
-  newLevelId: () => call('world.newLevelId'),
   // 世界导出已改走真正的 zip 打包（window.mcdev.export.world → 内核 export.world），
   // 不再经过这里的 world.export「目录副本」链路，故原先的 exportWorld 封装已删除。
   // 内核的 world.export 路由仍保留，供 CLI / 兼容用途，前端不再调用。
@@ -72,16 +70,6 @@ export const api = {
   startTest: (payload) => call('test.start', payload),
   stopTest: () => call('test.stop'),
   testStatus: () => call('test.status'),
-
-  // ── 热重载 ──
-  hotReloadStatus: () => call('hotreload.status'),
-  hotReloadCleanup: () => call('hotreload.cleanup'),
-
-  // ── 日志 ──
-  logHistory: () => call('log.history'),
-  logSince: (seq) => call('log.since', { seq }),
-  logClear: () => call('log.clear'),
-  logCount: () => call('log.count'),
 
   // ── 模板 ──
   // 走主进程的 template:* 通道（docs/模板系统.md 第五节），不走 core:invoke：

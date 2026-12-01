@@ -4182,12 +4182,6 @@ function subscribeDownloadProgress() {
   });
 }
 
-function unsubscribeDownloadProgress() {
-  if (!downloadProgressOff) return;
-  downloadProgressOff();
-  downloadProgressOff = null;
-}
-
 /* ============================================================
    下载悬浮球与详情面板
    ------------------------------------------------------------

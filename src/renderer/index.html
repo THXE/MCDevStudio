@@ -118,7 +118,7 @@
         <span class="avatar" id="sideAvatar">未</span>
         <span class="side-user-meta">
           <span class="side-user-name" id="sideUserName">未登录</span>
-          <span class="side-user-sub" id="sideUserSub">
+          <span class="side-user-sub" >
             <span id="sideUserState">登录后可下载游戏</span>
             <span class="dot" id="sideUserDot"></span>
           </span>
@@ -167,7 +167,7 @@
               <div class="hero-eyebrow">
                 <span id="heroGreeting">欢迎回来</span>
               </div>
-              <h1 class="hero-title" id="heroTitle">先挑一个项目，把改动跑进测试世界</h1>
+              <h1 class="hero-title" >先挑一个项目，把改动跑进测试世界</h1>
               <p class="hero-desc" id="heroDesc">
                 当前有 12 个可用存档与 3 个游戏环境。测完一版，日志会单独开窗显示。
               </p>
@@ -182,7 +182,7 @@
             </div>
           </div>
 
-          <div class="stats" id="homeStats">
+          <div class="stats" >
             <div class="stat">
               <div class="stat-num" id="statProjects">6<span class="stat-unit">个</span></div>
               <div class="stat-label">项目</div>
@@ -203,14 +203,14 @@
 
           <!-- 开发者数据：来自开发者平台「数据概览」。单位是钻石与下载次数，与人民币无关。
                指标卡与提示行都由 app.js 的 renderDevStats() 填充，这里只留骨架。 -->
-          <section class="block devstats" id="homeDevStats">
+          <section class="block devstats" >
             <div class="block-head">
               <span class="block-title">
                 开发者数据
                 <button
                   type="button"
                   class="hint"
-                  id="devStatsHint"
+                  
                   data-tip="数据来自开发者平台数据概览，单位为钻石与下载次数"
                   aria-label="数据来源说明"
                 >
@@ -383,7 +383,7 @@
                 <div class="pane-title">账号与安全</div>
                 <div class="pane-desc">登录凭据保存在本机，密码不入库。</div>
 
-                <div class="account-card" id="accountCard">
+                <div class="account-card" >
                   <div class="account-avatar" id="accountAvatar">未</div>
                   <div class="account-meta">
                     <div class="account-name" id="accountName">
@@ -667,7 +667,7 @@
         </div>
       </div>
 
-      <div class="field" id="npTemplateField">
+      <div class="field" >
         <label class="field-label" for="npTemplate">
           模板
           <button type="button" class="hint" data-tip="项目文件由所选模板复制并替换占位符生成" aria-label="项目文件由所选模板复制并替换占位符生成"><svg><use href="#i-info" /></svg></button>
@@ -712,7 +712,7 @@
           <input class="input" id="tiPath" readonly placeholder="选择一个 .zip 模板包" />
           <button class="btn" id="btnPickTemplateZip">选择</button>
         </div>
-        <div class="field-error" id="tiPathError">模板包结构不合法</div>
+        <div class="field-error" >模板包结构不合法</div>
       </div>
 
       <div class="field">
@@ -799,7 +799,7 @@
           <input class="input" id="ipPath" readonly placeholder="选择含行为包与资源包的项目目录" />
           <button class="btn" id="btnPickImportProject">选择</button>
         </div>
-        <div class="field-error" id="ipPathError">该目录下没有可导入的包</div>
+        <div class="field-error" >该目录下没有可导入的包</div>
       </div>
 
       <!-- 批量导入开关：选目录成功后始终显示；勾选则预览并逐个导入「上级目录」下
@@ -903,7 +903,7 @@
         </div>
       </div>
 
-      <div class="field" id="mtEngineField">
+      <div class="field" >
         <label class="field-label" for="mtEngine">
           渲染引擎
           <button type="button" class="hint" data-tip="需与客户端类型一致，选错将无法进入世界" aria-label="需与客户端类型一致，选错将无法进入世界"><svg><use href="#i-info" /></svg></button>
@@ -1406,7 +1406,7 @@
        常驻显示会占用大量纵向空间、增加噪音。 -->
   <button class="dl-spark-toggle" id="dlSparkToggle" type="button" aria-expanded="false">
     <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path id="dlSparkChevron" d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+      <path  d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
     <span>速度曲线</span>
   </button>

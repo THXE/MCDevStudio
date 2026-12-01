@@ -671,16 +671,6 @@ function appendLines(rawLines) {
   return added;
 }
 
-/** 渲染当前窗口（表单筛选后）；probeMode 下不切片 */
-function renderWindow() {
-  const fragment = document.createDocumentFragment();
-  state.lines.filter(matchesFilter).forEach((line) => fragment.append(buildRow(line)));
-  consoleEl.replaceChildren(fragment);
-  if (consoleEl.firstChild === null) consoleEl.append(emptyState());
-  updateCounts();
-  renderSessionFooter();
-}
-
 /** 滚到底部并恢复跟随 */
 function scrollToBottom() {
   following = true;

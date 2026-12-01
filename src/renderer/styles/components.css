@@ -241,24 +241,6 @@
   background: var(--accent-soft);
 }
 
-/* 键帽 */
-.kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
-  border: 0.5px solid var(--line-strong);
-  border-bottom-width: 1px;
-  border-radius: var(--r-1);
-  background: var(--panel);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  color: var(--text-2);
-  line-height: 1;
-}
-
 /* ---------- 表单 ---------- */
 .field {
   display: flex;
@@ -820,37 +802,6 @@
   opacity: 1;
   transform: none;
   pointer-events: auto;
-}
-
-/* 新建卡片 */
-.pcard.new {
-  display: grid;
-  place-items: center;
-  border-style: dashed;
-  color: var(--text-3);
-  min-height: 88px;
-}
-
-.pcard.new:hover {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  background: var(--accent-soft);
-}
-
-.pcard.new .inner {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-sm);
-}
-
-.pcard.new svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
 }
 
 /* ---------- 列表行（游戏） ---------- */

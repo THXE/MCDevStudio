@@ -68,9 +68,8 @@ pub fn build_cppconfig(
 }
 use crate::data::config;
 use crate::error::{AppError, AppResult};
-use crate::io::hash::md5;
 use crate::domain::world;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -92,9 +91,6 @@ pub struct LaunchRequest {
     pub skin_path: String,
     #[serde(default)]
     pub render_engine: u8,
-    /// 是否新建世界（false 表示使用已有存档）
-    #[serde(default)]
-    pub fresh_world: bool,
     #[serde(default)]
     pub world: WorldOptions,
     /// 追加加载的其它模组项目 id（PRD 6.2「加载模组」多选）。
@@ -183,17 +179,6 @@ fn random_seed() -> i64 {
     } else {
         seed
     }
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LaunchResult {
-    pub level_id: String,
-    pub config_path: String,
-    pub game_exe: String,
-    pub log_port: u16,
-    pub pid: u32,
-    pub world_dir: String,
 }
 
 /// 从项目目录装配出需要注入的包列表（目录名）
@@ -296,11 +281,6 @@ fn base64(data: &[u8]) -> String {
         });
     }
     out
-}
-
-/// room_info.token = base64(md5(登录 token))
-pub fn derive_room_token(login_token: &str) -> String {
-    base64(&md5(login_token.as_bytes()))
 }
 
 /// room_id = user_id | 0x80000000
@@ -694,20 +674,6 @@ fn classify_pack(pack_dir: &Path) -> bool {
         || pack_dir.join("netease_items_beh").is_dir()
 }
 
-fn copy_dir(source: &Path, target: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(target)?;
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let to = target.join(entry.file_name());
-        if entry.metadata()?.is_dir() {
-            copy_dir(&entry.path(), &to)?;
-        } else {
-            fs::copy(entry.path(), &to)?;
-        }
-    }
-    Ok(())
-}
-
 /// Windows 隐藏控制台窗口的标志位
 pub trait CreateNoWindow {
     fn creation_flags(&mut self, flags: u32) -> &mut Self;
@@ -877,7 +843,6 @@ pub fn prepare(
     login_token: &str,
     user_id: u64,
     launcher_port: u16,
-    log_port: u16,
 ) -> AppResult<Prepared> {
     let mut injected = inject_packs(sources);
 
@@ -1051,6 +1016,7 @@ fn spawn_pipe_reader<R: std::io::Read + Send + 'static>(mut reader: R, channel: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::io::hash::md5;
 
     fn sample_req() -> LaunchRequest {
         LaunchRequest {
@@ -1061,7 +1027,6 @@ mod tests {
             skin: "steve".into(),
             skin_path: "C:\\game\\data\\skin_packs\\vanilla\\steve.png".into(),
             render_engine: 0,
-            fresh_world: true,
             world: WorldOptions::default(),
             mod_project_ids: Vec::new(),
             reload_key: default_reload_key(),

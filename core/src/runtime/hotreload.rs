@@ -398,7 +398,7 @@ pub fn remove_aux_pack() {
         return;
     };
     let dir = game_root.join("behavior_packs").join(AUX_PACK_DIR);
-    if dir.file_name().map(|n| n.to_string_lossy() == AUX_PACK_DIR) != Some(true) {
+    if !is_aux_pack_dir(&dir) {
         return;
     }
     if dir.is_dir() {
