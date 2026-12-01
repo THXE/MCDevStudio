@@ -94,7 +94,7 @@ MCDevStudio 只做这四件事，并且把每个动作都做成**可预期**的�
 
 本机没有 MSVC，任何触发 `cc-rs` 的 crate 都会编译失败；而 cargo 构建环境**完全断网**，取不到新 crate。因此 MD5、BASE64、UUID、ISO8601、NBT 读写全部自己实现，零 C 依赖。
 
-同一个约束也决定了**导出功能的 zip 是自己手写的**（`core/src/zipwriter.rs`，store 模式不压缩）：引 `zip`/`flate2` 不可行，而手写 DEFLATE 的代码量与风险远超「省点体积」的收益。详见 **[导出功能](docs/导出功能.md)** 第二节。
+同一个约束也决定了**导出功能的 zip 是自己手写的**（`core/src/data/zipwriter.rs`，store 模式不压缩）：引 `zip`/`flate2` 不可行，而手写 DEFLATE 的代码量与风险远超「省点体积」的收益。详见 **[导出功能](docs/导出功能.md)** 第二节。
 
 ---
 
@@ -145,43 +145,43 @@ cargo build --release --manifest-path core\Cargo.toml
 cargo test --release --manifest-path core\Cargo.toml
 
 # 登录密码学与协议：66 项
-node tools\test-login-crypto.js
+node tools\test\test-login-crypto.js
 
 # SM4 国标向量：15 项
-node tools\test-sm4.js
+node tools\test\test-sm4.js
 
 # 447 回环服务与窗口（需 Electron）：70 项
-$env:MCDEV_CAPTCHA_STUB='1'; node node_modules\electron\cli.js tools\test-captcha.js
+$env:MCDEV_CAPTCHA_STUB='1'; node node_modules\electron\cli.js tools\test\test-captcha.js
 
-# 下载链路：150 项
-node tools\test-download.js
+# 下载链路：152 项
+node tools\test\test-download.js
 
-# 端到端安装（假 CDN + 真实内核）：40 项
-node tools\test-install-flow.js
+# 端到端安装（假 CDN + 真实内核）：41 项
+node tools\test\test-install-flow.js
 
 # 热重载生成物自检（含 Python 2.7 解析）：24 项
-node tools\test-hotreload.js
+node tools\test\test-hotreload.js
 
 # 热重载按键：前端键码表与内核校验器一致性：13 项
-node tools\test-hotreload-keys.js
+node tools\test\test-hotreload-keys.js
 
 # 热重载启动链路（假游戏 + 真内核 + 真 junction）：23 项
-node tools\test-hotreload-launch.js
+node tools\test\test-hotreload-launch.js
 
 # 开发者数据：URL/状态映射/字段解析/错误分支：78 项
-node tools\test-devstats.js
+node tools\test\test-devstats.js
 
 # 模板系统端到端：包校验/占位符/UUID/生成/删除/回滚：86 项
-node tools\test-templates.js
+node tools\test\test-templates.js
 
 # 模板系统真实链路：渲染进程→preload→主进程→内核→磁盘：25 项
-node tools\test-templates-live.js
+node tools\test\test-templates-live.js
 
 # 主进程装配自检
-node tools\probe-main-wiring.js
+node tools\probe\probe-main-wiring.js
 
 # 品牌图：自然尺寸 63×63、渲染 21×21、深浅色与折叠态
-node node_modules\electron\cli.js . --eval=home --eval-file=probe-brand.js
+node node_modules\electron\cli.js . --eval=home --eval-file=probe/probe-brand.js
 ```
 
 当前可跑部分**全部通过**：内核单测全套 + Node 自测 500+ 项。
@@ -192,7 +192,7 @@ node node_modules\electron\cli.js . --eval=home --eval-file=probe-brand.js
 > ④ 内核单测随功能改造持续增长（新增路由通常自带新测试）。
 > 以各脚本自己打印的输出为准，不要拿上面任何一个数字当回归门禁。
 
-> `test-hotreload-launch.js` 有一项断言**硬编码**期望热重载按键为 F8：`tools/test-hotreload-launch.js:308`
+> `test-hotreload-launch.js` 有一项断言**硬编码**期望热重载按键为 F8：`tools/test/test-hotreload-launch.js:308`
 > 断言生成的配置里含 `RELOAD_KEY = 119`。
 > 若设置里改过按键，该项会失败——本机实测：把 `config.json` 的 `hotReloadKey` 改成 `72`（H）后该项失败，23 项里只过 22 项。
 > 这是测试依赖环境配置，不是业务缺陷；还原默认 F8 后全绿。正解是测试改为动态读取配置，本轮只在文档补注。
@@ -261,24 +261,30 @@ MCDevStudio/
 │       ├── rpc.rs          JSON-RPC 2.0
 │       ├── error.rs        错误码
 │       ├── route.rs        方法路由
-│       ├── config.rs       路径与配置
-│       ├── hash.rs         MD5（增量接口）
-│       ├── game.rs         游戏版本扫描
-│       ├── project.rs      项目注册表与结构识别
-│       ├── template.rs     模板识别、导入、生成与实例化
-│       ├── world.rs        存档扫描与导出（world.export）
-│       ├── launch.rs       启动测试
-│       ├── leveldata.rs    NBT 读写
-│       ├── session.rs      运行态与会话
-│       ├── logserver.rs    模组日志 TCP
-│       ├── launcher_server.rs  启动器 RPC
-│       ├── logbuf.rs       按会话分桶的日志缓冲
-│       ├── auth.rs         登录态落盘
-│       ├── hotreload.rs    热重载辅助包生成、部署与回收
-│       ├── download.rs     清单校验与原子安装
-│       ├── export.rs       导出编排（扫清单 → .part → rename，独立线程）
-│       ├── gitignore.rs    .gitignore 解析与匹配（导出排除规则）
-│       └── zipwriter.rs    手写 store 模式 zip 写入（零依赖）
+│       ├── io/             底层原语
+│       │   ├── atomic_io.rs  原子写（临时文件 + rename）
+│       │   └── hash.rs        MD5（增量接口）
+│       ├── data/           数据格式与持久化
+│       │   ├── config.rs      路径与配置
+│       │   ├── leveldata.rs   NBT 读写
+│       │   ├── gitignore.rs   .gitignore 解析与匹配（导出排除规则）
+│       │   └── zipwriter.rs   手写 store 模式 zip 写入（零依赖）
+│       ├── domain/         领域模型与注册表
+│       │   ├── auth.rs        登录态落盘
+│       │   ├── game.rs        游戏版本扫描
+│       │   ├── project.rs     项目注册表与结构识别
+│       │   ├── template.rs    模板识别、导入、生成与实例化
+│       │   └── world.rs       存档扫描与导出（world.export）
+│       ├── runtime/        运行时与测试会话
+│       │   ├── launch.rs      启动测试
+│       │   ├── session.rs     运行态与会话
+│       │   ├── logserver.rs   模组日志 TCP
+│       │   ├── launcher_server.rs  启动器 RPC
+│       │   ├── logbuf.rs      按会话分桶的日志缓冲
+│       │   └── hotreload.rs   热重载辅助包生成、部署与回收
+│       └── transfer/       传输与安装
+│           ├── download.rs    清单校验与原子安装
+│           └── export.rs      导出编排（扫清单 → .part → rename，独立线程）
 │
 ├── templates/                  内置模板（只读，随软件分发）
 │   ├── blank/                  空白模组
@@ -287,20 +293,26 @@ MCDevStudio/
 │
 ├── src/
 │   ├── main/                   主进程（网络与密码学都在这里）
-│   │   ├── core-client.js      sidecar 管理
-│   │   ├── ipc-auth.js         登录/下载/开发者数据的 IPC 接线与状态机
-│   │   ├── template-ipc.js     模板 IPC：解压、对话框、六个通道
-│   │   ├── devstats.js         开发者平台数据概览拉取
-│   │   ├── sm4.js              SM4 纯 JS 实现（Electron 无 SM4）
-│   │   ├── crypto.js           RSA / MD5 / MurmurHash3 / VDF
-│   │   ├── urs.js              URS 信封与六端点
-│   │   ├── login.js            登录时序
-│   │   ├── session-store.js    DPAPI 加密凭据
-│   │   ├── captcha.js          447 回环 HTTP 服务
-│   │   ├── captcha-window.js   447 内嵌验证窗口
-│   │   ├── mcs.js              MCS 令牌 / 清单 / CDN 签名
-│   │   ├── downloader.js       断点续传下载
-│   │   └── installer.js        解压与安装编排
+│   │   ├── auth/               登录与凭据
+│   │   │   ├── ipc-auth.js         登录/下载/开发者数据的 IPC 接线与状态机
+│   │   │   ├── login.js            登录时序
+│   │   │   ├── urs.js              URS 信封与六端点
+│   │   │   ├── session-store.js    DPAPI 加密凭据
+│   │   │   ├── captcha.js          447 回环 HTTP 服务
+│   │   │   └── captcha-window.js   447 内嵌验证窗口
+│   │   ├── crypto/             密码学
+│   │   │   ├── crypto.js           RSA / MD5 / MurmurHash3 / VDF
+│   │   │   └── sm4.js              SM4 纯 JS 实现（Electron 无 SM4）
+│   │   ├── download/           下载与安装
+│   │   │   ├── downloader.js       断点续传下载
+│   │   │   ├── installer.js        解压与安装编排
+│   │   │   └── mcs.js              MCS 令牌 / 清单 / CDN 签名
+│   │   ├── core/               内核客户端
+│   │   │   └── core-client.js      sidecar 管理
+│   │   ├── template/           模板接线
+│   │   │   └── template-ipc.js     模板 IPC：解压、对话框、六个通道
+│   │   └── devstats/           开发者数据
+│   │       └── devstats.js         开发者平台数据概览拉取
 │   └── renderer/               前端
 │       ├── index.html
 │       ├── app.js              页面与交互
@@ -316,6 +328,11 @@ MCDevStudio/
 │
 ├── docs/                   文档
 ├── tools/                  开发期自动化脚本（含各模块自测与探针）
+│   ├── test/                自测脚本
+│   ├── probe/               DOM 探针与自检
+│   ├── prep/                截图前预处理
+│   ├── build/               图标生成
+│   └── audit/               验收审计
 └── build/                  构建产物（不入库）
 ```
 
@@ -400,20 +417,20 @@ Electron 主进程  ──spawn──▶  mcdev-core.exe  ──spawn──▶  
 | 强调色 | 全界面仅一种（松绿 `#2f6b52`） |
 | 阴影 | 面板一律纯平，大阴影只给浮层 |
 | 圆角 | 嵌套时按 `R_inner = max(0, R_outer - padding)` |
-| 分隔符 | 禁用中点「·」，改用留白或 0.5px 细线 |
+| 分隔符 | 禁用中点「·」，改用留白或 0.5px 细线（日志窗会话文案例外，见前端规范 §8.2） |
 | 主题 | 深色模式字重下调一档（抵消光晕发胖） |
 | 日志区 | 强制 LTR，等宽数字 |
-| 应用图标 | 多尺度 ICO（7 个尺度）+ 标题栏品牌图，由 `tools/build-icons.py` 生成 |
+| 应用图标 | 多尺度 ICO（7 个尺度）+ 标题栏品牌图，由 `tools/build/build-icons.py` 生成 |
 
 ### 验收门禁
 
 | 检查 | 标准 | 工具 |
 | --- | --- | --- |
-| 阴影裁切 | `cut === 0` | `tools/clip-audit.js` |
-| 字号阶梯 | 只允许 12/13/15/20 | `tools/probe-typography.js` |
+| 阴影裁切 | `cut === 0` | `tools/audit/clip-audit.js` |
+| 字号阶梯 | 只允许 12/13/15/20 | `tools/probe/probe-typography.js` |
 | 无中点分隔符 | 全文无 `·` | 同上 |
 | 横向溢出 | `overflowX === 0` | 同上 |
-| 品牌图加载 | 63×63 自然尺寸、渲染 21×21 | `tools/probe-brand.js` |
+| 品牌图加载 | 63×63 自然尺寸、渲染 21×21 | `tools/probe/probe-brand.js` |
 
 完整说明见 **[前端规范](docs/前端规范.md)**。
 
