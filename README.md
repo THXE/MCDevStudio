@@ -5,6 +5,7 @@
   <p>用 Electron + Rust 重做官方 MCStudio 最常用的那部分</p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+    <a href="https://github.com/THXE/MCDevStudio/releases"><img src="https://img.shields.io/badge/Release-0.1.0-2ea44f" alt="Release 0.1.0"></a>
     <img src="https://img.shields.io/badge/Electron-45.4.1-47848F?logo=electron&logoColor=white" alt="Electron 45.4.1">
     <img src="https://img.shields.io/badge/Rust-1.97.1-000000?logo=rust&logoColor=white" alt="Rust 1.97.1">
     <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11">
@@ -15,6 +16,7 @@
 
 ## 目录
 
+- [下载安装](#下载安装)
 - [界面](#界面)
 - [它解决什么问题](#它解决什么问题)
 - [技术栈](#技术栈)
@@ -23,28 +25,77 @@
 - [项目结构](#项目结构)
 - [功能清单](#功能清单)
 - [软件生命周期](#软件生命周期)
+- [打包与发行](#打包与发行)
 - [前端规范](#前端规范)
 - [核心功能实现](#核心功能实现)
 - [文档索引](#文档索引)
 
 ---
 
+## 下载安装
+
+**[⬇ 下载 MCDevStudio 0.1.0（Windows .exe 安装包）](https://github.com/THXE/MCDevStudio/releases/tag/v0.1.0)**
+
+| 项 | 说明 |
+| --- | --- |
+| 适配系统 | Windows 10 / 11 x64 |
+| 安装包 | `MCDevStudio-0.1.0-Setup.exe`（NSIS 一键安装，免管理员） |
+| 数据目录 | `%LOCALAPPDATA%\MCDevStudio\`（配置、项目、游戏列表、模板、登录凭据、下载缓存） |
+| 卸载 | 「设置 → 应用」里卸载即可。**卸载只删程序本体，用户的项目、存档、游戏列表、登录凭据一律保留** |
+
+> **给开发者的补充**：游戏存档本身在网易版自己的目录（`%APPDATA%\MinecraftPE_Netease\`），
+> 与本软件无关，卸载不会碰它。项目目录默认在你自己的文件系统里，更不会被碰。
+
+---
+
 ## 界面
+
+> 全部为**亮色**界面，截图里的项目名、存档名与安装路径都是示例数据。
 
 <table>
   <tr>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/templates.png" alt="模板页"><br>
-      <sub><b>模板</b> —— 空白模组 / 物品扩展 / 方块包，从模板一键建项目</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/settings.png" alt="设置页"><br>
-      <sub><b>设置</b> —— 账号与安全、游戏、开发测试、外观、关于</sub>
+    <td colspan="2" align="center">
+      <img src="assets/screenshots/home.png" width="92%" alt="首页"><br>
+      <sub><b>首页</b> —— 状态条、开发者数据概览、环境异常提示、最近编辑与最近测试</sub>
     </td>
   </tr>
   <tr>
-    <td colspan="2" align="center">
-      <img src="assets/screenshots/log.png" width="72%" alt="测试日志窗"><br>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/dev.png" alt="开发页"><br>
+      <sub><b>开发</b> —— 项目卡片、筛选搜索、右键菜单</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/templates.png" alt="模板页"><br>
+      <sub><b>模板</b> —— 内置三项、导入包、从已有项目生成</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/game.png" alt="游戏页"><br>
+      <sub><b>游戏</b> —— 版本扫描、状态判定、设默认、导入下载</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/settings.png" alt="设置页"><br>
+      <sub><b>设置</b> —— 账号与安全、游戏、开发测试、外观</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/modal-newproject.png" alt="新建项目弹窗"><br>
+      <sub><b>新建项目</b> —— 从模板实例化，占位符与 UUID 自动替换</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/modal-test.png" alt="开发测试弹窗"><br>
+      <sub><b>开发测试</b> —— 选版本、选世界、追加模组、渲染引擎</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/settings-about.png" alt="关于页"><br>
+      <sub><b>关于</b> —— 版本、运行时、数据目录、许可</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/log.png" alt="测试日志窗"><br>
       <sub><b>测试日志</b> —— 通道分流、噪音过滤、搜索三选项、字号缩放</sub>
     </td>
   </tr>
@@ -177,7 +228,7 @@ node tools\test\test-templates.js
 # 模板系统真实链路：渲染进程→preload→主进程→内核→磁盘：25 项
 node tools\test\test-templates-live.js
 
-# 主进程装配自检
+# 主进程装配自检（含 src/main 全树相对路径可解析性）
 node tools\probe\probe-main-wiring.js
 
 # 品牌图：自然尺寸 63×63、渲染 21×21、深浅色与折叠态
@@ -245,6 +296,7 @@ MCDevStudio/
 ├── main.js                 Electron 主进程入口
 ├── preload.js              contextBridge 暴露
 ├── package.json
+├── electron-builder.yml    打包配置（唯一来源）
 ├── LICENSE                 MIT 许可全文
 │
 ├── assets/                 应用图标与文档素材
@@ -252,6 +304,15 @@ MCDevStudio/
 │   ├── icon.ico            16/24/32/48/64/128/256，窗口与任务栏
 │   ├── icon.png            512×512，窗口与 README 头部
 │   └── screenshots/        README 界面截图（示例数据，不含个人信息）
+│       ├── home.png            首页
+│       ├── dev.png             开发页
+│       ├── templates.png       模板页
+│       ├── game.png            游戏页
+│       ├── settings.png        设置
+│       ├── settings-about.png  关于
+│       ├── modal-newproject.png 新建项目
+│       ├── modal-test.png      开发测试
+│       └── log.png             测试日志窗
 │
 ├── core/                   Rust 业务内核
 │   ├── Cargo.toml
@@ -329,8 +390,8 @@ MCDevStudio/
 ├── tools/                  开发期自动化脚本（含各模块自测与探针）
 │   ├── test/                自测脚本
 │   ├── probe/               DOM 探针与自检
-│   ├── prep/                截图前预处理
-│   ├── build/               图标生成
+│   ├── prep/                截图前预处理（含 README 用的虚构数据）
+│   ├── build/               图标生成、截图批量采集、打包卸载宏
 │   └── audit/               验收审计
 └── build/                  构建产物（不入库）
 ```
@@ -380,6 +441,8 @@ MCDevStudio/
 > **登录态已进内核，但没进游戏本体**：内核现在会把国内会话（`S_INFO`/`P_INFO` cookies）正确判为 `signed`，并在启动测试时往测试日志写一条「登录态：已使用账号 X 的凭据」或「登录态：未登录，测试使用本地占位凭据」，凭据来源从此**可观测**。但 token **尚未**写进 cppconfig 下发给游戏——`player_info.user_id` 仍是 0、`urs` 仍是空、`room_info` 仍是空对象，所以「游戏内是否用到账号身份」**未验证**。这是有意留白而非漏做：`room_info` 非空会让游戏走多人房间初始化并崩溃，接真凭据必须与联机功能一起设计。详见 [登录与下载](docs/登录与下载.md) 4.2.1。
 
 > **首页开发者数据**复用登录态调用开发者平台数据概览接口。端点、尾斜杠行为、未登录响应形态、状态判定与 14 个字段名均已对齐真实接口探测与参考实现源码，并有 78 项纯 Node 自测；**同样待真实开发者账号实机验收**（依赖上述登录链路）。缺字段时显示「数据不可用」而不是填 0，避免把接口改版伪装成「收益为 0」。契约见 **[开发者数据](docs/开发者数据.md)**。
+>
+> **曾出现过「开发者数据模块不可用」**：`src/main` 按功能分目录后，接线层里的相对路径仍指向重构前的根目录，`loadOptional` 吞掉 `require` 失败并降级，于是功能整块失效而不崩溃。路径已改回真实目录（下载与开发者数据同属一处），并由 `tools/probe/probe-main-wiring.js` 把 `src/main` 全树的相对路径逐个解析一遍——路径写错现在在探针阶段就暴露成硬失败。详见 [开发者数据](docs/开发者数据.md) 3.3 节。
 
 ---
 
@@ -402,6 +465,63 @@ Electron 主进程  ──spawn──▶  mcdev-core.exe  ──spawn──▶  
 | 应用退出 | 拦下默认退出 → 关内核 stdin 让其停掉测试 → 等内核退出（最多 6 秒）→ 退出 |
 
 完整说明见 **[软件生命周期](docs/生命周期.md)**。
+
+---
+
+## 打包与发行
+
+### 工具选型
+
+| 工具 | 结论 |
+| --- | --- |
+| **electron-builder**（采用） | NSIS 一键安装包、免管理员、可控的 `extraResources` 与自定义卸载宏；`electronLanguages` 能直接砍掉 48.8 MB 的多余语言包 |
+| electron-forge | Squirrel 走的是「装到用户目录 + 后台更新」的路子，卸载行为不够干净，且体积控制项少 |
+| @electron/packager | 只产出目录，不做安装包与卸载器；NSIS 得另接一套 |
+
+### 打包配置
+
+配置写在 `electron-builder.yml`（单一来源，`package.json` 里不再放 `build` 段）：
+
+| 项 | 值 | 为什么 |
+| --- | --- | --- |
+| 目标 | `nsis` / x64 / `oneClick: true` / `perMachine: false` | 免管理员、无需选目录；安装包更小 |
+| `asar` + `compression: maximum` | — | 应用代码压进单文件，压缩等级拉满 |
+| `electronLanguages` | `zh-CN` + `en-US` | Electron dist 带 55 个语言包共 48.8 MB，只留两个 |
+| `files` | 显式白名单 | `docs/` `tools/` `core/src/` `build/` 一律不进安装包 |
+| `extraResources` | `core/mcdev-core.exe` → `resources/core/`；`templates/` → `resources/templates/` | Rust 内核与模板都要**真实磁盘路径**：内核读不了 asar 内部 |
+| `nsis.deleteAppDataOnUninstall` | **`false`**（显式） | 某些版本默认会删 AppData，必须覆盖 |
+| `nsis.include` | `tools/build/uninstaller.nsh` | 卸载时只清 Electron 纯缓存目录 |
+
+### 卸载行为
+
+**会删**：安装目录、桌面与开始菜单快捷方式、卸载注册表项、`%APPDATA%\MCDevStudio\` 下的 Electron 纯缓存（`Cache`、`Code Cache`、`GPUCache`、`DawnCache`、`Crashpad` 等）。
+
+**不会删**：用户的全部数据——项目、游戏列表、存档、登录凭据、模板、下载缓存、配置。
+
+| 位置 | 内容 |
+| --- | --- |
+| `%LOCALAPPDATA%\MCDevStudio\` | `projects.json`、`games.json`、`worlds.json`、`templates.json`、`auth/`、`templates/`、`downloads/`、`config.json` |
+| `%APPDATA%\MinecraftPE_Netease\` | 网易版自己的存档目录 |
+| `%APPDATA%\MCDevStudio\` 下的 `Local Storage` / `Session Storage` / `Preferences` / `Local State` | 界面偏好等用户数据 |
+
+卸载宏只删一张白名单里的缓存子目录，逐个判存在再删，任何一步失败都不阻断卸载；
+最后那个 `RMDir "$APPDATA\MCDevStudio"` **不带 `/r`**，只在目录已空时才生效——
+所以它不可能带走任何用户数据。
+
+### 本地构建发行版
+
+```powershell
+# 1. 编译 Rust 内核（产物：core\target\release\mcdev-core.exe）
+$env:TMP = "$PWD\build\_tmp"; $env:TEMP = $env:TMP
+cargo build --release --manifest-path core\Cargo.toml
+
+# 2. 打安装包
+npx electron-builder --win --x64 --publish never
+
+# 产物：build\dist\MCDevStudio-0.1.0-Setup.exe
+```
+
+完整说明见 **[打包与发行](docs/打包与发行.md)**。
 
 ---
 
