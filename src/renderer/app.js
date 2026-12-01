@@ -823,6 +823,10 @@ function renderDevStats() {
 async function loadDevStats({ force = false } = {}) {
   const devstatsApi = window.mcdev?.devstats;
 
+  // 截图覆盖生效时不再拉真实数据：本机若已登录开发者账号，
+  // 真实收益数字会盖掉覆盖数据，公开截图里就会露出真实经营数据。
+  if (shotStubData) return;
+
   if (!devstatsApi || typeof devstatsApi.overview !== 'function') {
     state.devstats = {
       state: 'expired',
@@ -843,6 +847,9 @@ async function loadDevStats({ force = false } = {}) {
 
   try {
     const payload = await devstatsApi.overview();
+    // 请求是在覆盖生效**之前**发出去的，响应回来时可能已经有覆盖数据了；
+    // 这时不能再把真实数字写回去。
+    if (shotStubData) return;
     state.devstats = {
       state: payload.state,
       message: payload.message || '',
@@ -930,8 +937,12 @@ function templateOptionText(template) {
  * 不在前端做增量修改——模板可否删除、packs 是否仍完整只有磁盘说了算。
  */
 async function loadTemplates() {
+  // 截图覆盖生效时不拉真实模板列表：本机导入过的模板名会盖掉覆盖数据。
+  if (shotStubData) return state.templates;
   try {
     const result = await api.listTemplates();
+    // 请求是在覆盖生效**之前**发出去的，响应回来时可能已经有覆盖数据了。
+    if (shotStubData) return state.templates;
     state.templates = (result && result.templates) || [];
     state.templatesError = '';
   } catch (error) {
@@ -4931,11 +4942,16 @@ async function initAuthState() {
   if (!authApi) return;
 
   if (typeof authApi.onChanged === 'function') {
-    authChangedOff = authApi.onChanged((payload) => applyAuthState(payload));
+    authChangedOff = authApi.onChanged((payload) => {
+      // 截图覆盖生效时，真实登录态不再回写：否则本机已登录的账号信息
+      // 会把覆盖数据冲掉，公开截图里就会露出真名。
+      if (shotStubData) return;
+      applyAuthState(payload);
+    });
   }
 
   try {
-    applyAuthState(await authApi.status());
+    if (!shotStubData) applyAuthState(await authApi.status());
   } catch (error) {
     console.warn('[app] 读取登录态失败：', error && error.message);
   }
@@ -5030,6 +5046,10 @@ function initLoginModal() {
  */
 function applyAuthState(payload) {
   if (!payload || typeof payload !== 'object') return;
+
+  // 截图覆盖生效时，真实登录态一律不落到界面上：本机已登录的话，
+  // 账号昵称与「登录成功」提示都会混进公开截图。
+  if (shotStubData) return;
 
   const before = state.auth.state;
 
@@ -5883,6 +5903,11 @@ async function loadFromCore() {
     if (testOverlay && !testOverlay.hidden && state.test.projectId) {
       openTest(state.test.projectId);
     }
+
+    // 截图覆盖数据可能被内核回来的真实数据盖掉：内核是异步的，
+    // 截图脚本调用 MC_SHOT_STUB 的时刻未必晚于 loadFromCore。
+    // 这里再应用一次，保证截图里始终是覆盖后的数据。
+    if (shotStubData) applyShotStubData();
   } catch (error) {
     console.error('[app] 内核数据加载失败:', error);
     coreLoaded = false;
@@ -6151,6 +6176,91 @@ function stubTemplatesState() {
   renderTemplates();
   renderTemplateOptions();
 }
+
+/* ============================================================
+   README 截图用的数据覆盖
+
+   为什么要它：README 截图要公开，首页/开发页/游戏页里的项目名、
+   存档名、安装路径都来自本机真实数据，直接截会把用户的东西带出去。
+   这里提供一条**只在自动化里走的**覆盖通道：截图脚本把一份虚构数据
+   交给 MC_SHOT_STUB，界面按它重绘。
+
+   两条硬约束：
+   ① 真实运行永远不触发——只有显式调用 window.MC_SHOT_STUB 才会生效；
+   ② 内核数据可能比截图脚本**晚**到（loadFromCore 是异步的），
+      所以覆盖必须能被「重新应用」，否则真实数据会把虚构数据盖回去，
+      截图里又出现真名。因此 loadFromCore 结束时若发现已有覆盖数据，
+      会再应用一次。
+   ============================================================ */
+
+/** 当前生效的覆盖数据；null 表示没有覆盖，走真实数据 */
+let shotStubData = null;
+
+/**
+ * 把覆盖数据落到 state 并重绘受影响的区域。
+ *
+ * 只重绘被覆盖到的区域：没覆盖的字段保持原样，避免把真实数据也一起冲掉。
+ */
+function applyShotStubData() {
+  const stub = shotStubData;
+  if (!stub) return;
+
+  if (stub.projects) state.projects = stub.projects.map((item) => ({ ...item }));
+  if (stub.worlds) state.worlds = stub.worlds.map((item) => ({ ...item }));
+  if (stub.games) state.games = stub.games.map((item) => ({ ...item }));
+  if (stub.config) Object.assign(state.config, stub.config);
+  if (stub.auth) {
+    state.auth = { ...stub.auth };
+    syncAccount();
+  }
+  if (stub.templates) {
+    state.templates = stub.templates.map((item) => ({ ...item, packs: [...(item.packs || [])] }));
+    state.templatesError = '';
+    state.templatesLoaded = true;
+    renderTemplates();
+    renderTemplateOptions();
+  }
+  if (stub.devstats) applyDevStatsStub(DEVSTATS_STUB_OK);
+  if (stub.theme) applyTheme(stub.theme);
+
+  // 清掉在覆盖生效之前弹出的通知：比如本机已登录时启动弹的「登录成功」，
+  // 它带着真实会话的痕迹，留在公开截图里不合适。
+  const toastHost = document.getElementById('toasts');
+  if (toastHost) toastHost.innerHTML = '';
+
+  renderHome();
+  renderProjects();
+  renderGames();
+  renderDownloadVersions();
+
+  // 开测弹窗若已经打开，要用覆盖后的项目与存档重新填一遍：
+  // 弹窗标题、版本下拉、世界列表、加载模组列表都是打开那一刻的数据，
+  // 不重填就会留着真实项目名（截图里最明显的一处泄漏）。
+  const testOverlay = document.getElementById('modal-test');
+  if (testOverlay && !testOverlay.hidden && state.projects.length > 0) {
+    openTest(state.projects[0].id);
+  }
+
+  // 新建项目弹窗的「存放位置」是打开那一刻从配置里取的，
+  // 覆盖配置之后要同步过去，否则会留着真实的项目存放目录。
+  const npModal = document.getElementById('modal-newproject');
+  if (npModal && !npModal.hidden) {
+    const location = document.getElementById('npLocation');
+    if (location) location.value = state.config.projectRoot || '';
+  }
+}
+
+/**
+ * 覆盖当前界面数据（截图/自动化专用）。
+ * @param {{projects?:Array, worlds?:Array, games?:Array, config?:object,
+ *          auth?:object, templates?:Array, devstats?:boolean, theme?:string}} data
+ * @returns {boolean}
+ */
+window.MC_SHOT_STUB = function apply(data) {
+  shotStubData = data || {};
+  applyShotStubData();
+  return true;
+};
 
 /* 供截图/自动化调用 */
 window.MC_TEST = function apply(target) {  switch (target) {
