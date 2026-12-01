@@ -48,11 +48,51 @@ for (const relative of modules) {
   }
 }
 
+// 相对模块路径必须真的能解析。
+//
+// 这条检查的存在理由：接线层用 loadOptional 兜住 require 失败，失败时只返回 null
+// 并降级，不抛错。目录重构后路径没跟着改时，程序不崩溃、功能却整块失效
+// （开发者数据不可用、下载不可用），从界面上看不出是路径写错。
+// 这里把 loadOptional/require 的相对实参逐个解析一遍，把「静默降级」提前成「硬失败」。
+//
+// 刻意只扫 require 与 loadOptional 的实参，不扫所有字符串字面量：
+// 源码里还有 path.posix 之类与模块无关的相对路径字面量（如 installer.js 的 '../'），
+// 全量扫描会把它们误报成断裂路径。
+//
+// 扫描范围是整个 src/main 目录树，不只是上面的 modules 列表：
+// 路径写错的地方（ipc-auth.js 顶层 require electron，纯 Node 下不能 require）
+// 恰好不在 modules 列表里，只扫列表等于漏掉真正的案发现场。
+function collectJsFiles(dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) collectJsFiles(full, out);
+    else if (entry.name.endsWith('.js')) out.push(full);
+  }
+  return out;
+}
+
+const mainRoot = path.join(root, 'src/main');
+for (const file of collectJsFiles(mainRoot)) {
+  const source = fs.readFileSync(file, 'utf8');
+  const pattern = /(?:require|loadOptional)\(\s*['"](\.[^'"]*)['"]\s*\)/g;
+  const relative = path.relative(root, file).replace(/\\/g, '/');
+  let match;
+  while ((match = pattern.exec(source)) !== null) {
+    const spec = match[1];
+    try {
+      require.resolve(spec, { paths: [path.dirname(file)] });
+      console.log(`✓ ${relative} 的相对路径 ${spec} 可解析`);
+    } catch (error) {
+      console.error(`✗ ${relative} 的相对路径 ${spec} 无法解析：${error.message}`);
+      failures += 1;
+    }
+  }
+}
+
 // captcha.js 的顶层不应依赖 electron，否则纯 Node 单测跑不了
 const captchaSource = fs.readFileSync(path.join(root, 'src/main/auth/captcha.js'), 'utf8');
 const topLevel = captchaSource.split('function startCaptchaServer')[0];
-if (/require\(\s*['"]electron['"]\s*\)/.test(topLevel)) {
-  console.error('✗ captcha.js 顶层 require 了 electron');
+if (/require\(\s*['"]electron['"]\s*\)/.test(topLevel)) {  console.error('✗ captcha.js 顶层 require 了 electron');
   failures += 1;
 } else {
   console.log('✓ captcha.js 顶层不依赖 electron');

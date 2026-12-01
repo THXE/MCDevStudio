@@ -274,14 +274,19 @@ async function checkDownloadRoot(root) {
  * @param {Function} ctx.getCoreClient  取 sidecar 客户端（内核当前不可用时返回 null）
  */
 function registerAuthAndDownloadIpc(ctx) {
+  // 路径按 src/main 下的实际目录写：下载三件套在 download/，开发者数据在 devstats/。
+  //
+  // 这些相对路径曾经全指向 src/main/ 根目录，目录重构后没有跟着改。
+  // 失败方式很隐蔽：loadOptional 吞掉异常并返回 null，界面拿到的是
+  // 「模块不可用」而不是崩溃——开发者数据因此整块不可用，下载功能同样失效。
   const login = loadOptional('./login');
   const sessionStore = loadOptional('./session-store');
-  const mcs = loadOptional('./mcs');
-  const downloader = loadOptional('./downloader');
-  const installer = loadOptional('./installer');
+  const mcs = loadOptional('../download/mcs');
+  const downloader = loadOptional('../download/downloader');
+  const installer = loadOptional('../download/installer');
   const captcha = loadOptional('./captcha');
   const captchaWindow = loadOptional('./captcha-window');
-  const devstats = loadOptional('./devstats');
+  const devstats = loadOptional('../devstats/devstats');
 
   /* ── 登录态同步到内核 ── */
 
