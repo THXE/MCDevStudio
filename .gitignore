@@ -89,5 +89,9 @@ build/shots/
 # 内核编译产物
 core/target/
 
+# Python 字节码缓存（tools/build/build-icons.py 运行时产生）
+__pycache__/
+*.pyc
+
 # 工具脚本产生的临时/探针输出
 tools/*.log
