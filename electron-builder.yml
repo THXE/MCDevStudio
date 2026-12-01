@@ -72,13 +72,19 @@ win:
   icon: assets/icon.ico
 
 nsis:
-  # 一键安装：无 UI、免管理员、无需选择目录（electron-builder 26 在
-  # oneClick:true 下会直接拒绝 allowToChangeInstallationDirectory）。
-  oneClick: true
+  # 完整安装向导（不是一键安装）：带欢迎页、安装位置选择页、快捷方式选择页与完成页。
+  # oneClick: false 才会启用 MUI 向导；oneClick: true 时 electron-builder 26
+  # 直接拒绝 allowToChangeInstallationDirectory，用户没有选目录的机会。
+  oneClick: false
+  # 向导里允许改安装目录（默认装 %LOCALAPPDATA%\Programs\MCDevStudio）。
+  allowToChangeInstallationDirectory: true
+  # 每用户安装：装到用户自己的目录，不需要管理员权限，也不写 HKLM。
   perMachine: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: MCDevStudio
+  # 向导第一页显示的应用名与版本。
+  uninstallDisplayName: MCDevStudio ${version}
   # 显式关闭：卸载绝不删除任何用户数据（游戏列表 / 项目 / 存档 / 登录凭据 / 模板 / 下载缓存 / 配置）。
   deleteAppDataOnUninstall: false
   # 自定义卸载宏：卸载时清掉 %APPDATA%\MCDevStudio\ 下的 Electron 纯缓存目录。

@@ -39,9 +39,26 @@
 | 项 | 说明 |
 | --- | --- |
 | 适配系统 | Windows 10 / 11 x64 |
-| 安装包 | `MCDevStudio-0.1.0-Setup.exe`（NSIS 一键安装，免管理员） |
+| 安装包 | `MCDevStudio-0.1.0-Setup.exe`（NSIS 完整安装向导，约 100 MB） |
+| 安装向导 | 选安装范围（当前用户 / 所有用户）→ **自选安装目录** → 开始安装 → 完成 |
+| 默认目录 | `%LOCALAPPDATA%\Programs\MCDevStudio`，可在向导里直接改，也能用「浏览」另选 |
 | 数据目录 | `%LOCALAPPDATA%\MCDevStudio\`（配置、项目、游戏列表、模板、登录凭据、下载缓存） |
 | 卸载 | 「设置 → 应用」里卸载即可。**卸载只删程序本体，用户的项目、存档、游戏列表、登录凭据一律保留** |
+
+> 安装向导是完整的多步向导，不是双击即装：装之前你能看清装到哪、装多大、给谁装。
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/installer-options.png" alt="安装向导：安装选项"><br>
+      <sub><b>安装选项</b> —— 仅为当前用户安装（默认），或为所有用户安装</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/installer-directory.png" alt="安装向导：选定安装位置"><br>
+      <sub><b>选定安装位置</b> —— 路径可直接改，也可「浏览」另选目录</sub>
+    </td>
+  </tr>
+</table>
 
 > **给开发者的补充**：游戏存档本身在网易版自己的目录（`%APPDATA%\MinecraftPE_Netease\`），
 > 与本软件无关，卸载不会碰它。项目目录默认在你自己的文件系统里，更不会被碰。
@@ -474,7 +491,7 @@ Electron 主进程  ──spawn──▶  mcdev-core.exe  ──spawn──▶  
 
 | 工具 | 结论 |
 | --- | --- |
-| **electron-builder**（采用） | NSIS 一键安装包、免管理员、可控的 `extraResources` 与自定义卸载宏；`electronLanguages` 能直接砍掉 48.8 MB 的多余语言包 |
+| **electron-builder**（采用） | NSIS 完整安装向导（可选安装目录）、免管理员、可控的 `extraResources` 与自定义卸载宏；`electronLanguages` 能直接砍掉 48.8 MB 的多余语言包 |
 | electron-forge | Squirrel 走的是「装到用户目录 + 后台更新」的路子，卸载行为不够干净，且体积控制项少 |
 | @electron/packager | 只产出目录，不做安装包与卸载器；NSIS 得另接一套 |
 
@@ -484,7 +501,7 @@ Electron 主进程  ──spawn──▶  mcdev-core.exe  ──spawn──▶  
 
 | 项 | 值 | 为什么 |
 | --- | --- | --- |
-| 目标 | `nsis` / x64 / `oneClick: true` / `perMachine: false` | 免管理员、无需选目录；安装包更小 |
+| 目标 | `nsis` / x64 / `oneClick: false` / `perMachine: false` | 完整安装向导（选范围、选目录）；每用户安装，免管理员 |
 | `asar` + `compression: maximum` | — | 应用代码压进单文件，压缩等级拉满 |
 | `electronLanguages` | `zh-CN` + `en-US` | Electron dist 带 55 个语言包共 48.8 MB，只留两个 |
 | `files` | 显式白名单 | `docs/` `tools/` `core/src/` `build/` 一律不进安装包 |
