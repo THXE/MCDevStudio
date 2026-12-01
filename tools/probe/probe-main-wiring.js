@@ -9,13 +9,13 @@
  *   3. captcha.js 顶层不 require electron（保证回环服务可纯 Node 单测）
  *   4. ipc-auth.js 的装配函数存在
  *
- * 用法：node tools/probe-main-wiring.js
+ * 用法：node tools/probe/probe-main-wiring.js
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '../..');
 
 const modules = [
   'src/main/crypto/crypto.js',

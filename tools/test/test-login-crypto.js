@@ -3,7 +3,7 @@
 /**
  * 登录协议栈自测（纯 node 运行，不需要 Electron）。
  *
- * 运行：node tools/test-login-crypto.js
+ * 运行：node tools/test/test-login-crypto.js
  * 任一断言失败即非零退出。
  *
  * 覆盖范围（对应 docs/登录与下载.md 第二节）：
@@ -37,10 +37,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const cryptoModule = require('../src/main/crypto/crypto.js');
-const urs = require('../src/main/auth/urs.js');
-const login = require('../src/main/auth/login.js');
-const sessionStore = require('../src/main/auth/session-store.js');
+const cryptoModule = require('../../src/main/crypto/crypto.js');
+const urs = require('../../src/main/auth/urs.js');
+const login = require('../../src/main/auth/login.js');
+const sessionStore = require('../../src/main/auth/session-store.js');
 
 /* ============================================================
    迷你测试框架

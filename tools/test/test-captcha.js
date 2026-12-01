@@ -4,7 +4,7 @@
  * 447 风控回环服务与验证窗口的自测。
  *
  * 必须用真实 Electron 运行（窗口需要 app ready）：
- *   MCDEV_CAPTCHA_STUB=1 node node_modules/electron/cli.js tools/test-captcha.js
+ *   MCDEV_CAPTCHA_STUB=1 node node_modules/electron/cli.js tools/test/test-captcha.js
  *
  * 覆盖：
  *   1. 回环服务能启动并返回验证页
@@ -21,7 +21,7 @@
 const http = require('node:http');
 const { app } = require('electron');
 
-const { startCaptchaServer, startCaptcha } = require('../src/main/auth/captcha');
+const { startCaptchaServer, startCaptcha } = require('../../src/main/auth/captcha');
 
 // 验证窗口一关就"所有窗口都没了"，Electron 默认会立刻退出进程，
 // 把后续断言全部打断。测试自身持有生命周期，这里显式接管该事件。
@@ -284,11 +284,11 @@ async function testStubWindow() {
 /** 真实模式页面：必须有官方 loader 与备用 CDN 降级，且不含开发桩 */
 function testRealModePage() {
   console.log('\n[附] 真实模式页面与导航白名单');
-  const { renderCaptchaPage } = require('../src/main/auth/captcha');
+  const { renderCaptchaPage } = require('../../src/main/auth/captcha');
   const {
     isAllowedMainFrameNavigation,
     isAllowedSubFrameNavigation
-  } = require('../src/main/auth/captcha-window');
+  } = require('../../src/main/auth/captcha-window');
 
   const page = renderCaptchaPage({
     captchaId: CaptchaId,
@@ -389,7 +389,7 @@ async function testWindowHardening() {
 async function testWindowCancel() {
   console.log('\n[附] 用户关窗取消语义');
 
-  const { closeCaptchaWindow } = require('../src/main/auth/captcha-window');
+  const { closeCaptchaWindow } = require('../../src/main/auth/captcha-window');
 
   // 页面一加载完就关窗，抢在 STUB 的 500ms 自动提交之前
   const onCreated = (_event, win) => {

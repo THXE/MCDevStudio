@@ -14,7 +14,7 @@
  *   - 真实 MCS 清单接口、真实 CDN 签名 URL
  *   - 15GB 级真实游戏包
  *
- * 用法：node tools/test-install-flow.js
+ * 用法：node tools/test/test-install-flow.js
  */
 
 const { spawn } = require('node:child_process');
@@ -26,10 +26,10 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 
-const installer = require('../src/main/download/installer');
-const downloader = require('../src/main/download/downloader');
+const installer = require('../../src/main/download/installer');
+const downloader = require('../../src/main/download/downloader');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(__dirname, '../..');
 const CORE_EXE = path.join(ROOT, 'core', 'target', 'release', 'mcdev-core.exe');
 
 /**

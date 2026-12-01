@@ -12,7 +12,7 @@
  * **不触碰真实游戏目录**：用 `MCDEV_AUX_ROOT` 指到临时目录做全部写入，
  * 避免污染用户 `%APPDATA%\MinecraftPE_Netease\games\com.netease\`。
  *
- * 用法：node tools/test-hotreload.js
+ * 用法：node tools/test/test-hotreload.js
  */
 
 const fs = require('node:fs');
@@ -20,7 +20,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '../..');
 
 /**
  * 内核产物路径。

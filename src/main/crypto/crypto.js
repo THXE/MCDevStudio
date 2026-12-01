@@ -12,7 +12,7 @@
  *   - **SM4 用本仓库自带的纯 JS 实现（./sm4.js）**。不能用 Node 内置的
  *     'sm4-ecb'：纯 node 有该 cipher，但 Electron 用的 BoringSSL 完全没有
  *     SM4（实测 createCipheriv('sm4-ecb') 抛 Unknown cipher，见
- *     tools/probe-cipher.js），而登录协议只跑在 Electron 主进程里。
+ *     tools/probe/probe-cipher.js），而登录协议只跑在 Electron 主进程里。
  *   - RSA 只做 PKCS#1 v1.5 公钥加密，DER/SPKI 手写编码，不引第三方库。
  *
  * 未核验项：

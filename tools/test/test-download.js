@@ -3,7 +3,7 @@
 /**
  * 下载链路自测（纯 Node 运行，无 Electron、无网络、无第三方依赖）。
  *
- *   node tools/test-download.js            # 跑全部断言
+ *   node tools/test/test-download.js            # 跑全部断言
  *
  * 覆盖范围（契约 docs/登录与下载.md 第三节）：
  *   1. 简易 zip 生成器 + 三份测试包（正常 / ../ 穿越 / 穿越+设备名混合恶意）
@@ -27,11 +27,11 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const http = require('node:http');
 
-const installer = require('../src/main/download/installer');
-const mcs = require('../src/main/download/mcs');
-const downloader = require('../src/main/download/downloader');
+const installer = require('../../src/main/download/installer');
+const mcs = require('../../src/main/download/mcs');
+const downloader = require('../../src/main/download/downloader');
 
-const PROJECT_ROOT = path.resolve(__dirname, '..');
+const PROJECT_ROOT = path.resolve(__dirname, '../..');
 const TMP_ROOT = path.join(os.tmpdir(), `mcdev-test-download-${process.pid}-${Date.now()}`);
 
 let passed = 0;

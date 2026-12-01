@@ -3,7 +3,7 @@
 /**
  * 开发者数据概览自测（纯 Node 运行，无 Electron、无真实网络、无第三方依赖）。
  *
- *   node tools/test-devstats.js            # 跑全部断言
+ *   node tools/test/test-devstats.js            # 跑全部断言
  *
  * 覆盖范围（契约 docs/开发者数据.md 第二节）：
  *   1. 模块加载与导出面（契约要求的 7 个导出）
@@ -21,7 +21,7 @@
 
 const http = require('node:http');
 
-const devstats = require('../src/main/devstats/devstats');
+const devstats = require('../../src/main/devstats/devstats');
 
 let passed = 0;
 const failures = [];

@@ -4,9 +4,9 @@
  * 模板系统真实链路验收（Electron + 真内核 + 真 IPC + 真磁盘）。
  *
  * 与其它测试的分工：
- *   tools/test-templates.js        纯 Node + 真内核，覆盖内核行为（73 项）
+ *   tools/test/test-templates.js        纯 Node + 真内核，覆盖内核行为（73 项）
  *   cargo test                     内核单测（90 项）
- *   tools/probe-main-wiring.js     主进程装配自检（纯 Node）
+ *   tools/probe/probe-main-wiring.js     主进程装配自检（纯 Node）
  *   本脚本                          渲染进程 → preload → 主进程 → 内核 → 磁盘 全链路
  *
  * 为什么必须单独有这一层：前三层各自都能通过，但 `builtinRoot` 注入、
@@ -20,7 +20,7 @@
  *   3. `MCDEV_PROBE_PROJECT_ROOT` 指到临时目录：建项目不写进用户真实工作区。
  *
  * 用法：
- *   node tools/probe-template-live.js
+ *   node tools/probe/probe-template-live.js
  */
 
 const fs = require('node:fs');
@@ -28,7 +28,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '../..');
 
 /** 内核产物：优先 MCDEV_CORE，否则取候选里最新的（同 test-hotreload.js 的取舍） */
 const coreCandidates = [

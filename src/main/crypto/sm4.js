@@ -5,14 +5,14 @@
  *
  * 为什么不用 Node 内置 crypto：
  *   纯 node 的 `crypto.getCiphers()` 里有 `sm4-ecb`，但 **Electron 用的是
- *   BoringSSL，算法集只有 28 种，完全没有 SM4**（实测见 tools/probe-cipher.js：
+ *   BoringSSL，算法集只有 28 种，完全没有 SM4**（实测见 tools/probe/probe-cipher.js：
  *   createCipheriv('sm4-ecb') 直接抛 Unknown cipher）。
  *   登录协议只跑在 Electron 主进程里，所以必须自带实现。
  *
  * 实现范围：ECB 单块加解密 + PKCS#7 填充。URS 信封只用得到 ECB，
  * 不做 CBC/CTR，避免引入用不到的代码。
  *
- * 正确性由 tools/test-sm4.js 用 GB/T 32907 附录 A 的官方示例向量验证：
+ * 正确性由 tools/test/test-sm4.js 用 GB/T 32907 附录 A 的官方示例向量验证：
  *   密钥与明文均为 0123456789abcdeffedcba9876543210 时，
  *   一轮密钥为 0123456789abcdeffedcba9876543210，
  *   密文为 681edf34d206965e86b3e94f536e4246。

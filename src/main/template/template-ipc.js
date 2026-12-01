@@ -11,7 +11,7 @@
  *                 主进程不实现第二套口径；
  *   界面 —— 渲染进程，只经 IPC 拿结构化结果。
  *
- * 本文件在模块顶层不加载 Electron：纯 Node 探针（tools/probe-main-wiring.js）
+ * 本文件在模块顶层不加载 Electron：纯 Node 探针（tools/probe/probe-main-wiring.js）
  * 要能直接 require 它做装配自检，Electron 依赖一律在函数内按需取。
  */
 

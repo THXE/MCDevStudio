@@ -10,7 +10,7 @@
  *   4. 登录态推送通道（auth:changed）能连通
  *
  * 用法：
- *   node node_modules\electron\cli.js . --eval=auth --eval-file=tools/probe-auth-ipc.js
+ *   node node_modules\electron\cli.js . --eval=auth --eval-file=tools/probe/probe-auth-ipc.js
  */
 
 (async () => {

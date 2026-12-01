@@ -16,7 +16,7 @@
  * `templates.json` / `projects.json` 全部落在沙箱里，跑完即删。
  * 内置模板用仓库里的 `templates/`（只读，不修改）。
  *
- * 用法：node tools/test-templates.js
+ * 用法：node tools/test/test-templates.js
  */
 
 const fs = require('node:fs');
@@ -25,7 +25,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawn } = require('node:child_process');
 
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '../..');
 const builtinRoot = path.join(root, 'templates');
 
 let passed = 0;
@@ -267,7 +267,7 @@ function unzipToStaging(label, zipBuffer) {
   const staging = path.join(stagingRoot, `${label}-out`);
   fs.mkdirSync(staging, { recursive: true });
 
-  const installer = require('../src/main/download/installer.js');
+  const installer = require('../../src/main/download/installer.js');
   return installer.extractZip(zipPath, staging, {}).then(() => staging);
 }
 

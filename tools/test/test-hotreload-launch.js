@@ -12,7 +12,7 @@
  *
  * 不启动真实游戏：假 exe 是个立即退出的桩，`test.start` 返回后立刻 stop。
  *
- * 用法：node tools/test-hotreload-launch.js
+ * 用法：node tools/test/test-hotreload-launch.js
  */
 
 const fs = require('node:fs');
@@ -20,7 +20,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '../..');
 const candidates = [
   process.env.MCDEV_CORE,
   path.join(root, 'core', 'target', 'release', 'mcdev-core.exe'),

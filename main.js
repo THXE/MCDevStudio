@@ -12,7 +12,7 @@ const ROOT = __dirname;
 const RENDERER = path.join(ROOT, 'src', 'renderer');
 const SHOT_DIR = path.join(ROOT, 'build', 'shots');
 
-// 应用图标。多尺度 ICO 由 tools/build-icons.py 生成，
+// 应用图标。多尺度 ICO 由 tools/build/build-icons.py 生成，
 // 任务栏、Alt+Tab 与窗口标题栏各自取合适尺度，不由系统从单张位图缩放。
 const APP_ICON = path.join(ROOT, 'assets', 'icon.ico');
 
@@ -39,6 +39,33 @@ const PREP_FILE = process.argv.find((value) => value.startsWith('--prep='));
 
 // --log-window-check：验证日志窗是独立顶层窗口，且随测试会话存亡
 const LOG_WINDOW_CHECK = process.argv.includes('--log-window-check');
+
+/**
+ * 解析 tools/ 下的脚本文件路径。
+ *
+ * tools/ 下的脚本按功能分入子目录（test/ probe/ prep/ build/ audit/），
+ * 命令行参数既可以写相对 tools/ 的完整相对路径（含子目录），
+ * 也可以只写文件名——此时在 tools/ 及其子目录里递归查找。
+ * 这样既支持新目录结构，也不破坏既有命令行写法。
+ * @param {string} name 文件名或相对 tools/ 的路径
+ * @returns {string} 绝对路径；找不到时抛错
+ */
+function resolveToolFile(name) {
+  if (!name) throw new Error('缺少 tools 脚本名');
+  const direct = path.join(ROOT, 'tools', name);
+  if (fs.existsSync(direct)) return direct;
+
+  // 只给文件名时，在 tools/ 的一级子目录里找
+  const subdirs = fs
+    .readdirSync(path.join(ROOT, 'tools'), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+  for (const dir of subdirs) {
+    const candidate = path.join(ROOT, 'tools', dir, name);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  throw new Error(`找不到 tools 脚本：${name}`);
+}
 
 let mainWindow = null;
 let logWindow = null;
@@ -1037,7 +1064,7 @@ async function captureShot(win, target, prepFile) {
 
     // 预处理脚本：用于先把界面推进到某个真实状态（如已有测试在跑）
     if (prepFile) {
-      const prep = fs.readFileSync(path.join(ROOT, 'tools', prepFile), 'utf8');
+      const prep = fs.readFileSync(resolveToolFile(prepFile), 'utf8');
       try {
         const result = await win.webContents.executeJavaScript(prep, true);
         console.log('PREP_RESULT ' + JSON.stringify(result, null, 2));
@@ -1075,7 +1102,7 @@ function traceConsole(win) {
 }
 
 async function runAudit(win, target) {
-  const scriptPath = path.join(ROOT, 'tools', 'clip-audit.js');
+  const scriptPath = resolveToolFile('clip-audit.js');
   if (!fs.existsSync(scriptPath)) {
     console.error('AUDIT_MISSING', scriptPath);
     app.exit(1);
@@ -1117,7 +1144,7 @@ async function runAudit(win, target) {
 async function captureLogProbe(win, file) {
   try {
     await sleep(1200);
-    const probe = fs.readFileSync(path.join(ROOT, 'tools', file), 'utf8');
+    const probe = fs.readFileSync(resolveToolFile(file), 'utf8');
     const result = await win.webContents.executeJavaScript(probe, true);
     console.log('EVAL_RESULT ' + JSON.stringify(result, null, 2));
   } catch (error) {
@@ -1132,7 +1159,7 @@ async function captureLogShot(win, target, prepFile, prepArg) {
   try {
     await sleep(1200);
     if (prepFile) {
-      const prep = fs.readFileSync(path.join(ROOT, 'tools', prepFile), 'utf8');
+      const prep = fs.readFileSync(resolveToolFile(prepFile), 'utf8');
       try {
         const applied = await win.webContents.executeJavaScript(
           `(async () => {
@@ -1171,7 +1198,7 @@ async function runEval(win, target) {  try {
     await sleep(400);
 
     const probe = EVAL_FILE
-      ? fs.readFileSync(path.join(ROOT, 'tools', EVAL_FILE.split('=')[1]), 'utf8')
+      ? fs.readFileSync(resolveToolFile(EVAL_FILE.split('=')[1]), 'utf8')
       : 'document.title';
 
     // 自动化探针需要真实凭据时，由主进程从环境变量注入页面上下文。
@@ -1432,44 +1459,6 @@ app.whenReady().then(() => {
   }
 
   mainWindow.webContents.once('did-finish-load', () => {
-    // --diag-zip64：在主进程内探测官方游戏包是否为 ZIP64。
-    // 需要在主进程里跑是因为 ZIP64 判定要用到签名 URL 与登录会话，
-    // 两者都只存在于主进程（渲染进程拿不到凭据，也算不了签名）。
-    if (process.argv.includes('--diag-zip64')) {
-      (async () => {
-        try {
-          const detect = require('./tools/probe-zip64-main');
-          const sessionStore = require('./src/main/auth/session-store');
-          const mcs = require('./src/main/download/mcs');
-          const result = await detect.detectZip64({ sessionStore, mcs });
-          console.log('ZIP64_DIAG ' + JSON.stringify(result, null, 2));
-        } catch (error) {
-          console.error('ZIP64_DIAG_FAIL ' + (error && error.message ? error.message : error));
-        }
-        await sleep(150);
-        app.exit(0);
-      })();
-      return;
-    }
-
-    // --diag-realzip：用真实官方包的中央目录验证 ZIP64 解析链路
-    if (process.argv.includes('--diag-realzip')) {
-      (async () => {
-        try {
-          const verify = require('./tools/probe-realzip-main');
-          const sessionStore = require('./src/main/auth/session-store');
-          const mcs = require('./src/main/download/mcs');
-          const result = await verify.verifyRealZip64({ sessionStore, mcs });
-          console.log('REALZIP_DIAG ' + JSON.stringify(result, null, 2));
-        } catch (error) {
-          console.error('REALZIP_DIAG_FAIL ' + (error && error.stack ? error.stack : error));
-        }
-        await sleep(150);
-        app.exit(0);
-      })();
-      return;
-    }
-
     if (EVAL_TARGET) {
       runEval(mainWindow, EVAL_TARGET);
       return;

@@ -10,14 +10,14 @@
  * 做法：从前端 `keys.js` 抽出全部可绑定键码，逐个喂给内核的 `core.config.set`，
  * 断言全部被接受；再喂几个非法码，断言全部被拒绝。
  *
- * 用法：node tools/test-hotreload-keys.js
+ * 用法：node tools/test/test-hotreload-keys.js
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '../..');
 
 let passed = 0;
 let failed = 0;

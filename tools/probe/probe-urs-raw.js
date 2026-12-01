@@ -9,12 +9,12 @@
  *   - 若返回里出现「解密失败 / encParams 非法 / 参数缺失」类错误 → 协议实现有问题
  *   - 若返回业务码（账号不存在、密码错误、风控等）→ 协议层已通过，实现可信
  *
- * 用法：node tools/probe-urs-raw.js [账号] [密码]
+ * 用法：node tools/probe/probe-urs-raw.js [账号] [密码]
  *   不带参数时用随机假账号，只会得到业务错误，不会产生任何真实登录。
  */
 
-const urs = require('../src/main/auth/urs');
-const crypto = require('../src/main/crypto/crypto');
+const urs = require('../../src/main/auth/urs');
+const crypto = require('../../src/main/crypto/crypto');
 
 const email = process.argv[2] || `mcdevstudio-probe-${Date.now()}@163.com`;
 const password = process.argv[3] || 'Not-A-Real-Password-5f2b';

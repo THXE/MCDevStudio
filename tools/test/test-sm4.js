@@ -12,11 +12,11 @@
  *   - 多分组 ECB 链式正确性
  *   - 加解密互逆
  *
- * 用法：node tools/test-sm4.js
+ * 用法：node tools/test/test-sm4.js
  */
 
 const crypto = require('node:crypto');
-const sm4 = require('../src/main/crypto/sm4');
+const sm4 = require('../../src/main/crypto/sm4');
 
 let passes = 0;
 let failures = 0;

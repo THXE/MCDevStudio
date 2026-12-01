@@ -28,7 +28,7 @@ class CoreClient extends EventEmitter {
     // MCDEV_CORE 优先：开发期应用常常开着，正式产物 `core/target/release`
     // 会被正在运行的实例占用（Windows 下无法覆盖已运行的 exe），此时新编译的
     // 内核只能落在别处（如 build/target-verify）。仓库里的自测脚本早就在用
-    // 这个环境变量指定产物（见 tools/test-hotreload.js），这里对齐同一约定，
+    // 这个环境变量指定产物（见 tools/test/test-hotreload.js），这里对齐同一约定，
     // 让「用新内核跑一次真实界面」不必先关掉用户正在用的实例。
     // 只在开发态生效：打包后应当只认随包分发的内核，防止环境变量劫持。
     if (!isPackaged && process.env.MCDEV_CORE && fs.existsSync(process.env.MCDEV_CORE)) {
