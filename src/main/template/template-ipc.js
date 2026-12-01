@@ -89,7 +89,7 @@ function resolveStageRoot() {
 }
 
 /**
- * 内置模板根目录；仓库里没有 templates/ 时返回 null。
+ * 内置模板根目录；目录不存在时返回 null。
  *
  * 契约 5.0.1 要求 `builtinRoot` 只能由主进程注入，且 `template:*` 通道与
  * `core:invoke` 转发必须共用**同一个实现**——两处各写一份，一旦口径分叉就会出现
@@ -102,10 +102,15 @@ function resolveStageRoot() {
  * 连已导入的模板都看不到——那是不必要的连带伤害。
  *
  * @param {string} [appRoot] 仓库根/资源根，缺省按本文件位置向上两级推断
+ * @param {string} [resourceRoot] 打包态的资源根（resources 目录）。
+ *   打包后应用代码在 `resources/app.asar` 里，而 Rust 内核要**直接读磁盘**上的
+ *   模板目录（asar 内部读不了），所以内置模板必须随包放在 `resources/templates`，
+ *   路径要按资源根拼而不是按 app.asar 拼。
  * @returns {string|null}
  */
-function resolveBuiltinRoot(appRoot) {
-  const dir = path.join(appRoot || DEFAULT_APP_ROOT, BUILTIN_DIR_NAME);
+function resolveBuiltinRoot(appRoot, resourceRoot) {
+  const base = resourceRoot || appRoot || DEFAULT_APP_ROOT;
+  const dir = path.join(base, BUILTIN_DIR_NAME);
   return fs.existsSync(dir) ? dir : null;
 }
 
@@ -172,6 +177,8 @@ function describeKernelError(error, method) {
  * @param {Function} ctx.getMainWindow  取主窗口（文件对话框的 parent）
  * @param {Function} ctx.getCoreClient  取 sidecar 客户端（内核不可用时返回 null）
  * @param {string} [ctx.appRoot]        仓库根/资源根，用于定位内置模板目录
+ * @param {string} [ctx.resourceRoot]   打包态的资源根（resources 目录）；
+ *   打包后内置模板在 `resources/templates`，不在 asar 里，必须按资源根拼路径
  */
 function registerTemplateIpc(ctx = {}) {
   // Electron 只在装配时取用，模块顶层不碰它：纯 Node 探针要能直接 require 本文件。
@@ -179,7 +186,8 @@ function registerTemplateIpc(ctx = {}) {
   const electron = require('electron');
   const { ipcMain, BrowserWindow, dialog } = electron;
   if (!ipcMain) throw new Error('模板 IPC 需要 Electron 主进程环境');
-  const installer = loadOptional('./installer');
+  // installer 在 src/main/download/ 下：模板导入复用它的 zip 解压实现。
+  const installer = loadOptional('../download/installer');
 
   /** 解压实现是模板导入的硬依赖，缺失时明确报错而不是假装成功 */
   function requireInstaller() {
@@ -212,12 +220,12 @@ function registerTemplateIpc(ctx = {}) {
   /**
    * 本层注入内置模板路径。
    *
-   * 直接复用模块级 resolveBuiltinRoot，只把 ctx.appRoot 绑上去——
+   * 直接复用模块级 resolveBuiltinRoot，只把 ctx.appRoot / ctx.resourceRoot 绑上去——
    * 契约 5.0.1 要求与 core:invoke 那边同一份实现，不能各写一份。
    * @returns {string|null}
    */
   function builtinRootForThisLayer() {
-    return resolveBuiltinRoot(ctx.appRoot);
+    return resolveBuiltinRoot(ctx.appRoot, ctx.resourceRoot);
   }
 
   /**

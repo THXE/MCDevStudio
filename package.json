@@ -9,9 +9,13 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "shot": "electron . --shot=home"
+    "shot": "electron . --shot=home",
+    "build": "node tools/build/build-win.js --win --x64 --publish never",
+    "build:win": "node tools/build/build-win.js --win nsis --x64 --publish never",
+    "build:dir": "node tools/build/build-win.js --win --x64 --dir --publish never"
   },
   "devDependencies": {
-    "electron": "^45.4.1"
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0"
   }
 }

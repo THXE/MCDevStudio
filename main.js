@@ -10,13 +10,37 @@ const { registerTemplateIpc, resolveBuiltinRoot } = require('./src/main/template
 
 const ROOT = __dirname;
 const RENDERER = path.join(ROOT, 'src', 'renderer');
-const SHOT_DIR = path.join(ROOT, 'build', 'shots');
+
+// 截图输出目录。
+// 打包态的 ROOT 在 app.asar 里，asar 内部不可写，截图必须落到别处；
+// 因此打包态改用系统临时目录，开发态仍写仓库下的 build/shots。
+//
+// 延迟到真正截图时再算：app.getPath('temp') 要求 ready 之后才能调用，
+// 而模块顶层是在 ready 之前执行的。
+function shotDir() {
+  return app.isPackaged
+    ? path.join(app.getPath('temp'), 'mcdevstudio-shots')
+    : path.join(ROOT, 'build', 'shots');
+}
 
 // 应用图标。多尺度 ICO 由 tools/build/build-icons.py 生成，
 // 任务栏、Alt+Tab 与窗口标题栏各自取合适尺度，不由系统从单张位图缩放。
 const APP_ICON = path.join(ROOT, 'assets', 'icon.ico');
 
 const core = new CoreClient();
+
+/**
+ * 随包资源的根目录。
+ *
+ * 打包态：应用代码在 `resources/app.asar` 里，而 Rust 内核要**直接读磁盘**上的
+ * 内置模板目录（asar 内部读不了）。所以内置模板随包放在 `resources/templates`，
+ * 路径按资源根拼而不是按 app.asar 拼。
+ * 开发态：仓库根，templates/ 就在根下。
+ * @returns {string}
+ */
+function resourceRoot() {
+  return app.isPackaged ? process.resourcesPath : ROOT;
+}
 
 const shotArg = process.argv.find((value) => value.startsWith('--shot'));
 const SHOT_TARGET = shotArg ? (shotArg.includes('=') ? shotArg.split('=')[1] : 'home') : null;
@@ -1042,6 +1066,7 @@ function sleep(ms) {
 }
 
 async function captureShot(win, target, prepFile) {
+  const SHOT_DIR = shotDir();
   fs.mkdirSync(SHOT_DIR, { recursive: true });
   const name = String(target).replace(/[^\w-]/g, '');
   const out = path.join(SHOT_DIR, `${name}.png`);

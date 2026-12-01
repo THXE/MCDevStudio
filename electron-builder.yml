@@ -1,0 +1,88 @@
+# MCDevStudio 0.1.0 —— Electron 发行版打包配置
+#
+# 工具选型：electron-builder（理由见 docs/… 由 packager 汇报）。
+# 本文件是 electron-builder 的唯一配置来源；package.json 里不再放 "build" 段，
+# 避免两处配置互相覆盖。
+#
+# 体积口径：
+#   electronLanguages 只留 zh-CN / en-US —— Electron dist 的 55 个 locale 共 48.8 MB，
+#   砍掉 53 个是唯一量级可观的瘦身项。
+#   LICENSES.chromium.html（5.7 MB）保留：它是 Chromium 全部第三方组件的版权与许可
+#   声明，MIT/BSD/Apache 等条款要求随分发保留；且 NSIS 用 LZMA 压缩后它只占 ~0.8 MB，
+#   删掉收益远小于合规风险。
+#   resources/default_app.asar 由 electron-builder 自己在 full cleanup 阶段删除
+#   （app-builder-lib/out/electron/ElectronFramework.js），无需额外处理。
+
+appId: com.mcdevstudio.app
+productName: MCDevStudio
+
+directories:
+  output: build/dist
+  buildResources: build
+
+asar: true
+compression: maximum
+npmRebuild: false
+buildDependenciesFromSource: false
+nodeGypRebuild: false
+
+# 直接用本地已装好的 Electron 目录，不下载也不解压官方 zip。
+#
+# 为什么不用默认流程：electron-builder 26 解压 electron zip 时用的是
+# unzipper 的流式解包，在本机会以
+#   ENOENT: no such file or directory, chmod '...electron.exe'
+# 失败（写完文件后、chmod 之前文件已经不在）。指向一个**已解开的** Electron
+# 目录时，electron-builder 改走目录拷贝分支，稳定得多。
+#
+# 语言包裁剪不受影响：removeUnusedLanguagesIfNeeded 作用在解包后的 locales 目录上，
+# 与来源是 zip 还是目录无关。
+electronDist: node_modules/electron/dist
+
+# 只保留简体中文与英文两种界面语言，其余 53 个 .pak（48.8 MB）不打包。
+electronLanguages:
+  - zh-CN
+  - en-US
+
+# 运行期真正需要的文件。显式列举而不是用默认的 "**/*"，
+# 目的是把 docs/ tools/ core/src/ build/ .temp/ assets/screenshots/ 一律排除在安装包之外。
+# package.json 由 electron-builder 自动收录（用于 main 入口与版本信息）。
+files:
+  - main.js
+  - preload.js
+  - src/main/**/*
+  - src/renderer/**/*
+  - assets/icon.ico
+  - assets/icon.png
+  - assets/source-icon.png
+
+# 需要被 Rust 内核以真实文件路径读取的东西，不能待在 asar 里。
+#   resources/core/mcdev-core.exe —— core-client.js resolveBinary() 的打包态查找路径
+#   resources/templates/          —— Rust 内核直接读磁盘上的模板目录
+extraResources:
+  - from: core/target/release/mcdev-core.exe
+    to: core/mcdev-core.exe
+  - from: templates
+    to: templates
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: assets/icon.ico
+
+nsis:
+  # 一键安装：无 UI、免管理员、无需选择目录（electron-builder 26 在
+  # oneClick:true 下会直接拒绝 allowToChangeInstallationDirectory）。
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MCDevStudio
+  # 显式关闭：卸载绝不删除任何用户数据（游戏列表 / 项目 / 存档 / 登录凭据 / 模板 / 下载缓存 / 配置）。
+  deleteAppDataOnUninstall: false
+  # 自定义卸载宏：卸载时清掉 %APPDATA%\MCDevStudio\ 下的 Electron 纯缓存目录。
+  include: tools/build/uninstaller.nsh
+  artifactName: MCDevStudio-${version}-Setup.exe
+  # 没有配置自动更新发布源，不生成 blockmap / latest.yml。
+  differentialPackage: false
