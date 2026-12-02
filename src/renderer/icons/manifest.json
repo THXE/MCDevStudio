@@ -1,0 +1,207 @@
+[
+  {
+    "id": "i-home",
+    "name": "home",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-box",
+    "name": "box",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-game",
+    "name": "game",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-gear",
+    "name": "gear",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-chevron-left",
+    "name": "chevron-left",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-chevron-right",
+    "name": "chevron-right",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-chevron-down",
+    "name": "chevron-down",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-chevron-up",
+    "name": "chevron-up",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-plus",
+    "name": "plus",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-close",
+    "name": "close",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-folder",
+    "name": "folder",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-refresh",
+    "name": "refresh",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-trash",
+    "name": "trash",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-download",
+    "name": "download",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-upload",
+    "name": "upload",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-diamond",
+    "name": "diamond",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-trend-up",
+    "name": "trend-up",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-trend-down",
+    "name": "trend-down",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-pin",
+    "name": "pin",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-play",
+    "name": "play",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-terminal",
+    "name": "terminal",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-search",
+    "name": "search",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-check",
+    "name": "check",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-alert",
+    "name": "alert",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-info",
+    "name": "info",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-user",
+    "name": "user",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-key",
+    "name": "key",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-save",
+    "name": "save",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-external",
+    "name": "external",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-code",
+    "name": "code",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-copy",
+    "name": "copy",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-export",
+    "name": "export",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-minus",
+    "name": "minus",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-square",
+    "name": "square",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-restore",
+    "name": "restore",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-sliders",
+    "name": "sliders",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-clock",
+    "name": "clock",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-layers",
+    "name": "layers",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-broom",
+    "name": "broom",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-filter",
+    "name": "filter",
+    "viewBox": "0 0 16 16"
+  },
+  {
+    "id": "i-pause",
+    "name": "pause",
+    "viewBox": "0 0 16 16"
+  }
+]

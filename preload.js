@@ -164,5 +164,15 @@ contextBridge.exposeInMainWorld('mcdev', {
     list: () => ipcRenderer.invoke('theme:list'),
     get: (payload) => ipcRenderer.invoke('theme:get', payload),
     openDir: (payload) => ipcRenderer.invoke('theme:openDir', payload)
+  },
+
+  /**
+   * 图标：一次取回 `src/renderer/icons/*.svg` 全部内容。
+   *
+   * 返回 `{ 名称: svg源码 }`。主窗口与日志窗共用同一批文件，
+   * 由渲染层拼成 sprite 注入 DOM（`<use href="#i-xxx">` 照常工作）。
+   */
+  icons: {
+    load: () => ipcRenderer.invoke('icons:load')
   }
 });

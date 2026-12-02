@@ -383,6 +383,8 @@ MCDevStudio/
 │   │   │   ├── shell-ipc.js        shell:*（含 VS Code 查找全链路）
 │   │   │   ├── core-ipc.js         core:*
 │   │   │   ├── log-ipc.js          log:*
+│   │   │   ├── theme-ipc.js        theme:*（用户配色方案）
+│   │   │   ├── icons-ipc.js        icons:load（读 icons/*.svg）
 │   │   │   └── export-ipc.js       export:*
 │   │   ├── automation/         开发期自动化
 │   │   │   └── devtools.js         截图 / 阴影审计 / DOM 探针 / 菜单检查
@@ -409,6 +411,7 @@ MCDevStudio/
 │   └── renderer/               前端
 │       ├── index.html
 │       ├── app.js              **纯装配入口**：注册模块 → 调 boot()
+│       ├── icons/              41 个独立 svg（一图标一文件，两窗口共用）
 │       ├── core/               公共能力
 │       │   ├── context.js          全局 state + 跨模块调用表（ctx.call）
 │       │   ├── appearance.js       主题与动效（多主题扩展点）
@@ -656,7 +659,7 @@ cppconfig 里只放 `level_id` 指路，世界名、种子、游戏模式、作�
 换图：把新图存成 `assets/source-icon.png`，然后重跑脚本（要求源图为正方形）：
 
 ```powershell
-python tools\build-icons.py
+python tools\build\build-icons.py
 ```
 
 三个尺度层面的取舍：

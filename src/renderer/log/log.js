@@ -6,6 +6,7 @@
    ============================================================ */
 
 import { $, $$, el, icon, clockOf, toast, syncAppearance } from '../ui.js';
+import { loadIcons } from '../core/icons.js';
 
 /**
  * 流式窗口参数。
@@ -1629,6 +1630,9 @@ function boot() {
  * 否则第一拍会落到内核的 resolve_default，可能与界面选中的不是同一个会话。
  */
 async function bootAsync() {
+  // 图标是独立 svg 文件，先加载再渲染：窗口里的 icon() 与写死的 <use> 都依赖 sprite。
+  await loadIcons();
+
   const follows = await window.mcdev?.log.followsSession().catch(() => false);
   poll.followSession = Boolean(follows);
   boot();

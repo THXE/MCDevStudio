@@ -32,8 +32,13 @@ import { state, ctx } from '../core/context.js';
 import { humanError } from '../core/errors.js';
 import { ILLEGAL_FOLDER, NS_RULE } from '../core/validation.js';
 import { initAppearance } from '../core/appearance.js';
+import { loadIcons } from '../core/icons.js';
 
 async function boot() {
+  // 图标先加载：所有 `icon()` 调用与 HTML 里写死的 `<use>` 都依赖 sprite。
+  // 图标是独立 svg 文件，由主进程读盘后一次返回（约 6KB），本地耗时极短。
+  await loadIcons();
+
   ctx.call('window', 'initWindowControls');
   ctx.call('sidebar', 'initSidebarResize');
   ctx.call('navigation', 'initNav');
