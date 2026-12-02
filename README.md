@@ -369,9 +369,25 @@ MCDevStudio/
 │   └── block/                  方块包
 │
 ├── src/
-│   ├── main/                   主进程（网络与密码学都在这里）
+│   ├── main/                   主进程
+│   │   ├── app/                应用外壳
+│   │   │   ├── windows.js          窗口创建与生命周期
+│   │   │   ├── appearance.js       跨窗口外观状态（主题、动效）
+│   │   │   ├── menu.js             应用菜单（隐藏但保留加速键）
+│   │   │   └── session-watch.js    日志窗跟随测试会话
+│   │   ├── ipc/                IPC 通道（按前缀分文件）
+│   │   │   ├── app-ipc.js          app:info
+│   │   │   ├── appearance-ipc.js   appearance:*
+│   │   │   ├── window-ipc.js       win:*
+│   │   │   ├── dialog-ipc.js       dialog:* / file:write-text
+│   │   │   ├── shell-ipc.js        shell:*（含 VS Code 查找全链路）
+│   │   │   ├── core-ipc.js         core:*
+│   │   │   ├── log-ipc.js          log:*
+│   │   │   └── export-ipc.js       export:*
+│   │   ├── automation/         开发期自动化
+│   │   │   └── devtools.js         截图 / 阴影审计 / DOM 探针 / 菜单检查
 │   │   ├── auth/               登录与凭据
-│   │   │   ├── ipc-auth.js         登录/下载/开发者数据的 IPC 接线与状态机
+│   │   │   ├── ipc-auth.js         登录/下载/开发者数据的接线与状态机
 │   │   │   ├── login.js            登录时序
 │   │   │   ├── urs.js              URS 信封与六端点
 │   │   │   ├── session-store.js    DPAPI 加密凭据
@@ -392,11 +408,30 @@ MCDevStudio/
 │   │       └── devstats.js         开发者平台数据概览拉取
 │   └── renderer/               前端
 │       ├── index.html
-│       ├── app.js              页面与交互
+│       ├── app.js              **纯装配入口**：注册模块 → 调 boot()
+│       ├── core/               公共能力
+│       │   ├── context.js          全局 state + 跨模块调用表（ctx.call）
+│       │   ├── appearance.js       主题与动效（多主题扩展点）
+│       │   ├── errors.js           用户可读错误文案
+│       │   └── validation.js       目录名 / 命名空间校验规则
+│       ├── pages/              页面模块（22 个，按功能分文件）
+│       │   ├── 外壳：sidebar / window / navigation
+│       │   ├── 主页面：home / dev / templates / game
+│       │   ├── 弹窗：testModal / worldModal / exportModal /
+│       │   │        newProject / projectConfig / importGame
+│       │   ├── 下载：download / downloadOrb
+│       │   ├── 账号：login / settings
+│       │   └── 运行时：testSession / globalEvents / boot /
+│       │                loadCore / probeState
 │       ├── api.js              内核调用封装
 │       ├── ui.js               DOM 工具
+│       ├── keys.js             键码表
+│       ├── data.js             示例数据
 │       ├── styles/             设计令牌与样式
 │       └── log/                日志子窗口
+│
+│   页面模块之间**不互相 import**，跨模块调用走 `ctx.call(模块名, 方法名, ...)`。
+│   这样即使 A 调用 B、B 又调用 A，也不会形成 ES Module 循环依赖。
 │
 │   通用 IPC：dialog:select-directory / dialog:save-file / file:write-text
 │             （选路径与写文本分开，日志保存与世界导出共用）
