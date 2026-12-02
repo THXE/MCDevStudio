@@ -33,7 +33,16 @@ const appearance = {
   colorScheme: 'light',
   uiFont: '',
   monoFont: '',
-  reduceMotion: false
+  reduceMotion: false,
+  /**
+   * 用户配色方案解析出的颜色令牌表（`--paper` → `#fff`）。
+   *
+   * 由主窗口在应用方案后一并送来。日志子窗口不读配色文件，
+   * 靠这张表与主窗口用同一套配色——否则会出现「主窗口粉色、日志窗暖灰」。
+   * 体量很小（约 40 项、不到 1KB），随广播走没有负担。
+   * @type {Record<string,string>}
+   */
+  schemeTokens: {}
 };
 
 /** 原生层背景色：与 CSS 令牌表的 --paper 对齐，避免窗口边缘闪白 */
@@ -44,7 +53,7 @@ const NATIVE_BACKGROUND = {
 
 /**
  * 当前外观的可序列化快照。
- * @returns {{ theme: string, colorScheme: string, uiFont: string, monoFont: string, reduceMotion: boolean }}
+ * @returns {{ theme: string, colorScheme: string, uiFont: string, monoFont: string, reduceMotion: boolean, schemeTokens: Record<string,string> }}
  */
 function appearancePayload() {
   return {
@@ -52,7 +61,8 @@ function appearancePayload() {
     colorScheme: appearance.colorScheme,
     uiFont: appearance.uiFont,
     monoFont: appearance.monoFont,
-    reduceMotion: appearance.reduceMotion
+    reduceMotion: appearance.reduceMotion,
+    schemeTokens: appearance.schemeTokens
   };
 }
 
@@ -106,6 +116,10 @@ function setAppearance(patch) {
   }
   if (typeof next.reduceMotion === 'boolean') {
     appearance.reduceMotion = next.reduceMotion;
+  }
+  // 配色方案解析出的令牌表：主窗口算好后送来，日志窗据此与主窗口保持一致
+  if (next.schemeTokens && typeof next.schemeTokens === 'object') {
+    appearance.schemeTokens = next.schemeTokens;
   }
 
   BrowserWindow.getAllWindows().forEach((win) => applyNativeAppearance(win));

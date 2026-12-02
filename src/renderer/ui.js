@@ -160,11 +160,8 @@ export function hasOverlay() {
  * 日志子窗口与主窗口共用本函数：两边都从主进程拿同一份 payload，
  * 因此字体与配色天然一致，不会出现「主窗口换了字体、日志窗还是旧字体」。
  *
- * 注意：用户自定义配色方案的令牌覆盖表**不在** payload 里（体积大且
- * 只有主窗口需要），子窗口只跟 base 底色。日志窗的 Console 用色本身就
- * 是中性色，不需要跟随强调色。
- *
- * @param {{ theme?: string, reduceMotion?: boolean, uiFont?: string, monoFont?: string }} payload
+ * @param {{ theme?: string, reduceMotion?: boolean, uiFont?: string, monoFont?: string,
+ *           schemeTokens?: Record<string,string> }} payload
  */
 export function applyAppearance(payload = {}) {
   const theme = payload.theme === 'dark' ? 'dark' : 'light';
@@ -178,7 +175,30 @@ export function applyAppearance(payload = {}) {
   // 字体：与主窗口保持一致（空串表示回到内置默认）
   applyFontVars(root, payload.uiFont, payload.monoFont);
 
+  // 配色方案：主窗口已把解析好的令牌表随广播送来，这里原样套用。
+  // 日志窗自己不读配色文件，靠这张表与主窗口一致。
+  applySchemeTokens(root, payload.schemeTokens);
+
   return { theme, reduceMotion };
+}
+
+/** 上一次套用的令牌名，换方案时要先清掉，否则旧值会残留 */
+let appliedSchemeTokens = [];
+
+/**
+ * 套用配色方案令牌。
+ * @param {HTMLElement} root
+ * @param {Record<string,string>|undefined} tokens
+ */
+function applySchemeTokens(root, tokens) {
+  for (const name of appliedSchemeTokens) root.style.removeProperty(name);
+  appliedSchemeTokens = [];
+
+  if (!tokens) return;
+  for (const [name, value] of Object.entries(tokens)) {
+    root.style.setProperty(name, value);
+    appliedSchemeTokens.push(name);
+  }
 }
 
 /** 内置回退链，与 core/appearance.js 保持一致（子窗口不 import 主窗口模块） */

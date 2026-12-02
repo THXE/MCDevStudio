@@ -190,12 +190,12 @@
   height: 6px;
   margin-top: 8px;
   border-radius: var(--r-pill);
-  background: rgba(32, 29, 25, 0.12);
+  background: var(--track);
   overflow: hidden;
 }
 
 [data-theme="dark"] .dl-panel-track {
-  background: rgba(245, 240, 232, 0.16);
+  background: var(--track);
 }
 
 .dl-panel-fill {

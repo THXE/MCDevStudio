@@ -34,20 +34,25 @@ use crate::error::{AppError, AppResult};
 /// `--shadow-*`、`--w-*`（字重）、`--sidebar-w` 等——那些是设计规范的一部分，
 /// 放进来等于把门禁交给用户随手改坏。
 const COLOR_TOKENS: &[&str] = &[
+    // —— 表面层级 ——
     "--paper",
     "--panel",
     "--raised",
+    // —— 描边 ——
     "--line",
     "--line-strong",
     "--line-faint",
+    // —— 文字阶 ——
     "--text",
     "--text-2",
     "--text-3",
+    // —— 强调色 ——
     "--accent",
     "--accent-hover",
     "--accent-ink",
     "--accent-soft",
     "--accent-ring",
+    // —— 语义状态 ——
     "--ok",
     "--warn",
     "--danger",
@@ -55,13 +60,45 @@ const COLOR_TOKENS: &[&str] = &[
     "--danger-hover",
     "--danger-active",
     "--danger-ink",
+    "--danger-soft-ink",
+    "--danger-soft-line",
+    // —— 数据趋势 ——
     "--trend-up",
     "--trend-up-soft",
     "--trend-down",
     "--trend-down-soft",
+    // —— 交互底 ——
     "--hover",
     "--active",
     "--selected",
+    // —— 内凹底与轨道 ——
+    "--sunken",
+    "--badge-bg",
+    "--track",
+    "--track-strong",
+    // —— 滚动条 ——
+    "--scroll-thumb",
+    "--scroll-thumb-hover",
+    // —— 骨架屏 ——
+    "--skel-bg",
+    "--skel-shine",
+    // —— 遮罩与阴影着墨 ——
+    "--scrim",
+    "--scrim-2",
+    "--shadow-tint",
+    // —— 浮层 ——
+    "--overlay-bg",
+    "--overlay-ink",
+    // —— 控件 ——
+    "--knob",
+    // —— 窗口关闭按钮 ——
+    "--close-hover-bg",
+    "--close-hover-ink",
+    // —— toast 语义文字 ——
+    "--toast-ok",
+    "--toast-err",
+    // —— 日志控制台底 ——
+    "--log-paper",
 ];
 
 /// 一个配色方案。

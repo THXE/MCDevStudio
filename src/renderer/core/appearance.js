@@ -26,6 +26,16 @@
  * ```
  */
 
+import {
+  darken,
+  formatColor,
+  lighten,
+  mixColor,
+  parseColor,
+  readableInk,
+  withAlpha
+} from './color.js';
+
 /** 内置主题登记表（只含两套基础配色） */
 export const THEMES = [
   { id: 'light', label: '浅色', attr: 'light', nativeBackground: '#f0eeea' },
@@ -178,10 +188,92 @@ export function applyColorScheme(id, stateConfig) {
   root.style.colorScheme = base;
 
   // 逐项写内联变量：内联优先级高于 [data-theme] 块，因此能覆盖底色
-  for (const [token, value] of Object.entries(scheme.colors || {})) {
+  const colors = scheme.colors || {};
+  for (const [token, value] of Object.entries(colors)) {
     root.style.setProperty(token, value);
     appliedInlineTokens.push(token);
   }
+
+  // 派生色：用户往往只写三四项主色，其余若继续沿用底色会出现
+  //「粉色按钮悬停变绿」这类割裂。按用户**实际给了**的主色推导派生项，
+  // 用户显式写了的不覆盖。
+  const derived = deriveTokens(colors, base);
+  for (const [token, value] of Object.entries(derived)) {
+    if (colors[token] !== undefined) continue;
+    root.style.setProperty(token, value);
+    appliedInlineTokens.push(token);
+  }
+}
+
+/**
+ * 由主色推导派生令牌。
+ *
+ * 只在用户**给了对应主色**时才推导：给了 `--text` 才动文字灰阶与描边，
+ * 给了 `--accent` 才动强调色的悬停/柔和/描边。这样只改一个令牌不会
+ * 意外改到无关部分。
+ *
+ * @param {Record<string,string>} colors 用户显式给的令牌
+ * @param {'light'|'dark'} base 底色
+ * @returns {Record<string,string>} 推导出的令牌
+ */
+function deriveTokens(colors, base) {
+  const out = {};
+  const isDark = base === 'dark';
+
+  const text = colors['--text'] ? parseColor(colors['--text']) : null;
+  const paper = colors['--paper'] ? parseColor(colors['--paper']) : null;
+  const panel = colors['--panel'] ? parseColor(colors['--panel']) : null;
+  const accent = colors['--accent'] ? parseColor(colors['--accent']) : null;
+
+  /* ── 文字阶与所有「文字色低透明度」的底色 ──
+     这些令牌在 tokens.css 里本就是 text 的 alpha 变体，因此 text 一变
+     整套描边、悬停底、轨道、滚动条都该跟着变。 */
+  if (text) {
+    const a = (alpha) => formatColor(withAlpha(text, alpha));
+
+    // 次要/三级文字：与纸面混合，保证在自定义纸面上仍然可读
+    if (paper) {
+      out['--text-2'] = formatColor(mixColor(text, paper, isDark ? 0.45 : 0.42));
+      out['--text-3'] = formatColor(mixColor(text, paper, isDark ? 0.62 : 0.62));
+    }
+
+    out['--line'] = a(isDark ? 0.1 : 0.085);
+    out['--line-strong'] = a(isDark ? 0.18 : 0.155);
+    out['--line-faint'] = a(isDark ? 0.055 : 0.05);
+    out['--hover'] = a(isDark ? 0.055 : 0.045);
+    out['--active'] = a(isDark ? 0.09 : 0.075);
+    out['--selected'] = a(isDark ? 0.07 : 0.06);
+    out['--sunken'] = a(isDark ? 0.055 : 0.045);
+    out['--badge-bg'] = a(isDark ? 0.07 : 0.055);
+    out['--track'] = a(isDark ? 0.16 : 0.12);
+    out['--track-strong'] = a(isDark ? 0.2 : 0.18);
+    out['--scroll-thumb'] = a(isDark ? 0.18 : 0.16);
+    out['--scroll-thumb-hover'] = a(0.3);
+    out['--skel-bg'] = a(isDark ? 0.08 : 0.055);
+    out['--scrim'] = a(isDark ? 0.5 : 0.24);
+    out['--scrim-2'] = a(isDark ? 0.38 : 0.16);
+    out['--shadow-tint'] = a(isDark ? 0.4 : 0.24);
+  }
+
+  /* ── 强调色派生 ──
+     悬停态、柔和底、聚焦环全部由主强调色推出，否则用户把强调色改成粉色后
+     悬停仍是原来的绿色。 */
+  if (accent) {
+    out['--accent-hover'] = formatColor(isDark ? lighten(accent, 0.14) : darken(accent, 0.14));
+    out['--accent-ink'] = readableInk(accent);
+    out['--accent-soft'] = formatColor(withAlpha(accent, isDark ? 0.14 : 0.1));
+    out['--accent-ring'] = formatColor(withAlpha(accent, isDark ? 0.24 : 0.18));
+  }
+
+  /* ── 表面层级 ──
+     raised 与 log-paper 都以**内容区**（panel）为基准，不是纸面：
+     卡片比内容区高一层，日志区在亮色下就是内容区本身、暗色下再压暗一档。 */
+  if (panel) {
+    out['--raised'] = formatColor(isDark ? lighten(panel, 0.06) : lighten(panel, 0.03));
+    out['--log-paper'] = formatColor(isDark ? darken(panel, 0.12) : panel);
+  }
+
+  return out;
 }
 
 /**
@@ -250,6 +342,24 @@ export function applyMotionPreference(reduce, stateConfig) {
 }
 
 /**
+ * 收集当前写在根元素上的内联颜色令牌。
+ *
+ * 跨窗口同步需要它：日志子窗口自己不读配色文件，靠主进程把这张表广播过去，
+ * 才能与主窗口用同一套配色。表很小（约 40 项、不到 1KB），随广播走没有负担。
+ *
+ * @returns {Record<string,string>}
+ */
+export function collectInlineTokens() {
+  const map = {};
+  const style = document.documentElement.style;
+  for (const token of appliedInlineTokens) {
+    const value = style.getPropertyValue(token).trim();
+    if (value) map[token] = value;
+  }
+  return map;
+}
+
+/**
  * 把当前外观推给主进程。
  *
  * 主进程持有跨窗口的唯一真相，收到后广播给所有窗口。
@@ -261,7 +371,8 @@ export function pushAppearance(stateConfig) {
     colorScheme: stateConfig.colorScheme,
     reduceMotion: stateConfig.reduceMotion,
     uiFont: stateConfig.uiFont,
-    monoFont: stateConfig.monoFont
+    monoFont: stateConfig.monoFont,
+    schemeTokens: collectInlineTokens()
   });
 }
 

@@ -125,8 +125,8 @@
 }
 
 .win-btn.close:hover {
-  background: #c0392b;
-  color: #fff;
+  background: var(--close-hover-bg);
+  color: var(--close-hover-ink);
 }
 
 /* ---------- 主体 ---------- */
@@ -552,11 +552,11 @@
   padding: 2px;
   gap: 1px;
   border-radius: var(--r-2);
-  background: rgba(32, 29, 25, 0.05);
+  background: var(--sunken);
 }
 
 [data-theme="dark"] .segmented {
-  background: rgba(245, 240, 232, 0.06);
+  background: var(--sunken);
 }
 
 .segmented button {

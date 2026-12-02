@@ -575,12 +575,12 @@
   flex: 1;
   height: 3px;
   border-radius: var(--r-pill);
-  background: rgba(32, 29, 25, 0.1);
+  background: var(--track);
   overflow: hidden;
 }
 
 [data-theme="dark"] .progress-track {
-  background: rgba(245, 240, 232, 0.12);
+  background: var(--track);
 }
 
 .progress-fill {
@@ -1097,12 +1097,12 @@
   gap: 1px;
   padding: 2px;
   border-radius: var(--r-2);
-  background: rgba(32, 29, 25, 0.05);
+  background: var(--sunken);
   flex: 0 0 auto;
 }
 
 [data-theme="dark"] .search-modes {
-  background: rgba(245, 240, 232, 0.06);
+  background: var(--sunken);
 }
 
 /*
@@ -1153,7 +1153,7 @@
 }
 
 [data-theme="dark"] .console-wrap {
-  background: #1c1a18;
+  background: var(--log-paper);
 }
 
 .console {

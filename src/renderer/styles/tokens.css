@@ -37,6 +37,9 @@
   --danger-hover: #8f361f;
   --danger-active: #7d2f1b;
   --danger-ink: #ffffff;
+  /* 危险色在深底上的柔和变体（runbar 的停止按钮等） */
+  --danger-soft-ink: #a53f2b;
+  --danger-soft-line: rgba(165, 63, 43, 0.3);
 
   /* —— 数据趋势 ——
      仅用于「开发者数据」指标卡的涨跌指示。它与上面的 --ok / --danger 是
@@ -52,6 +55,49 @@
   --hover: rgba(32, 29, 25, 0.045);
   --active: rgba(32, 29, 25, 0.075);
   --selected: rgba(32, 29, 25, 0.06);
+
+  /* —— 内凹底与轨道 ——
+     这些原本散落成字面量 rgba()，用户自定义配色方案（只改 --accent /
+     --paper / --text）时它们纹丝不动，是「配色覆盖不全」的主要来源。
+     提升为令牌后既能被方案覆盖，也会在 --text 变化时自动跟着推导。 */
+  --sunken: rgba(32, 29, 25, 0.045);
+  --badge-bg: rgba(32, 29, 25, 0.055);
+  --track: rgba(32, 29, 25, 0.12);
+  --track-strong: rgba(32, 29, 25, 0.18);
+
+  /* —— 滚动条 —— */
+  --scroll-thumb: rgba(32, 29, 25, 0.16);
+  --scroll-thumb-hover: rgba(32, 29, 25, 0.3);
+
+  /* —— 骨架屏 —— */
+  --skel-bg: rgba(32, 29, 25, 0.055);
+  --skel-shine: rgba(255, 255, 255, 0.55);
+
+  /* —— 遮罩 —— */
+  --scrim: rgba(32, 29, 25, 0.24);
+  --scrim-2: rgba(32, 29, 25, 0.16);
+
+  /* —— 阴影着墨色（控件投影用） —— */
+  --shadow-tint: rgba(32, 29, 25, 0.24);
+
+  /* —— 浮层（tooltip / toast）——
+     固定深底浅字，不随主题变：它浮在内容之上，需要与任何底色拉开层次。 */
+  --overlay-bg: #26221d;
+  --overlay-ink: #f6f2ea;
+
+  /* —— 控件 —— */
+  --knob: #ffffff;
+
+  /* —— 窗口关闭按钮悬停 —— */
+  --close-hover-bg: #c0392b;
+  --close-hover-ink: #ffffff;
+
+  /* —— toast 语义文字（深底上的亮色） —— */
+  --toast-ok: #6fbc8c;
+  --toast-err: #e08a72;
+
+  /* —— 日志控制台底 —— */
+  --log-paper: #fbfaf7;
 
   /* —— 字号阶梯（严格 4 种，最小 12px） —— */
   --fs-xs: 12px;
@@ -135,6 +181,8 @@
   --danger-hover: #e08a72;
   --danger-active: #c96a52;
   --danger-ink: #2a1109;
+  --danger-soft-ink: #e9a791;
+  --danger-soft-line: rgba(233, 167, 145, 0.3);
 
   /* 数据趋势：暗底上调亮，保证 12px 小字达到 AA 对比度 */
   --trend-up: #d3785f;
@@ -145,6 +193,35 @@
   --hover: rgba(245, 240, 232, 0.055);
   --active: rgba(245, 240, 232, 0.09);
   --selected: rgba(245, 240, 232, 0.07);
+
+  /* 暗底下这些「底」色需要更高的不透明度才看得见 */
+  --sunken: rgba(245, 240, 232, 0.055);
+  --badge-bg: rgba(245, 240, 232, 0.07);
+  --track: rgba(245, 240, 232, 0.16);
+  --track-strong: rgba(245, 240, 232, 0.2);
+
+  --scroll-thumb: rgba(245, 240, 232, 0.18);
+  --scroll-thumb-hover: rgba(245, 240, 232, 0.3);
+
+  --skel-bg: rgba(245, 240, 232, 0.08);
+  --skel-shine: rgba(245, 240, 232, 0.09);
+
+  --scrim: rgba(0, 0, 0, 0.5);
+  --scrim-2: rgba(0, 0, 0, 0.38);
+  --shadow-tint: rgba(0, 0, 0, 0.4);
+
+  /* 暗色下浮层要比内容再亮一档，否则贴在一起 */
+  --overlay-bg: #3a352e;
+  --overlay-ink: #f6f2ea;
+  --knob: #f0ece4;
+
+  --close-hover-bg: #c0392b;
+  --close-hover-ink: #ffffff;
+
+  --toast-ok: #6fbc8c;
+  --toast-err: #e08a72;
+
+  --log-paper: #1c1a18;
 
   /* 视网膜光晕补偿：字重下调一档 */
   --w-md: 400;

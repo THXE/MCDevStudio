@@ -81,7 +81,7 @@ textarea,
 
 .scroll::-webkit-scrollbar-thumb,
 .console::-webkit-scrollbar-thumb {
-  background: rgba(32, 29, 25, 0.16);
+  background: var(--scroll-thumb);
   border: 3px solid transparent;
   background-clip: content-box;
   border-radius: var(--r-pill);
@@ -89,13 +89,13 @@ textarea,
 
 .scroll::-webkit-scrollbar-thumb:hover,
 .console::-webkit-scrollbar-thumb:hover {
-  background: rgba(32, 29, 25, 0.3);
+  background: var(--scroll-thumb-hover);
   background-clip: content-box;
 }
 
 [data-theme="dark"] .scroll::-webkit-scrollbar-thumb,
 [data-theme="dark"] .console::-webkit-scrollbar-thumb {
-  background: rgba(245, 240, 232, 0.18);
+  background: var(--scroll-thumb);
   background-clip: content-box;
 }
 
@@ -138,11 +138,11 @@ textarea,
   position: relative;
   overflow: hidden;
   border-radius: var(--r-1);
-  background: rgba(32, 29, 25, 0.055);
+  background: var(--skel-bg);
 }
 
 [data-theme="dark"] .skel {
-  background: rgba(245, 240, 232, 0.08);
+  background: var(--skel-bg);
 }
 
 .skel::after {
@@ -152,7 +152,7 @@ textarea,
   background: linear-gradient(
     105deg,
     transparent 20%,
-    rgba(255, 255, 255, 0.55) 45%,
+    var(--skel-shine) 45%,
     transparent 70%
   );
   animation: skel-sweep 2s var(--ease) infinite;
@@ -162,7 +162,7 @@ textarea,
   background: linear-gradient(
     105deg,
     transparent 20%,
-    rgba(245, 240, 232, 0.09) 45%,
+    var(--skel-shine) 45%,
     transparent 70%
   );
 }
