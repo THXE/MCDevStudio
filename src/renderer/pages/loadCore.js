@@ -33,6 +33,7 @@ import { humanError } from '../core/errors.js';
 import { PROJECTS, WORLDS, CONFIG } from '../data.js';
 import { keyLabel } from '../keys.js';
 import { ILLEGAL_FOLDER, NS_RULE } from '../core/validation.js';
+import { loadColorSchemes } from '../core/appearance.js';
 
 let coreLoaded = false;
 
@@ -56,10 +57,18 @@ async function loadFromCore() {
     state.config.reloadNotify = config.reloadNotify ?? true;
     state.config.logFilter = config.logFilter ?? true;
     state.config.reduceMotion = config.reduceMotion ?? false;
+    // 外观：字体与配色方案
+    state.config.uiFont = config.uiFont || '';
+    state.config.monoFont = config.monoFont || '';
+    state.config.colorScheme = config.colorScheme || config.theme || 'light';
 
-    // 落盘的设置要在启动时真正套用，否则重启后 UI 回到默认（主题/减弱动效）
-    ctx.call('settings', 'applyTheme', state.config.theme);
+    // 落盘的设置要在启动时真正套用，否则重启后 UI 回到默认（配色/字体/动效）。
+    // 配色方案目录可能在上次运行后新增了文件，这里重新扫描一次再应用，
+    // 保证「改了 themes 目录 → 重启 → 生效」这条路径可靠。
+    await loadColorSchemes();
+    ctx.call('settings', 'applyTheme', state.config.colorScheme);
     ctx.call('settings', 'applyMotionPreference', state.config.reduceMotion);
+    ctx.call('settings', 'applyFontsFromConfig');
 
     state.games = ctx.call('game', 'mapGames', games);
 

@@ -27,6 +27,19 @@ pub struct Config {
     pub log_filter: bool,
     /// 减弱动效
     pub reduce_motion: bool,
+
+    // ── 外观：字体 ──
+    /// 软件界面字体：逗号分隔的候选列表，按顺序回退。
+    /// 空表示使用内置默认（`--font-ui` 的原始值）。
+    pub ui_font: String,
+    /// 控制台（日志）字体：同上。
+    /// 空表示使用内置默认（`--font-mono` 的原始值）。
+    pub mono_font: String,
+
+    // ── 外观：配色方案 ──
+    /// 当前使用的配色方案 id。
+    /// 内置值 `light` / `dark`；其余取 `themes/` 目录下的文件名（不含 .json）。
+    pub color_scheme: String,
 }
 
 impl Default for Config {
@@ -43,6 +56,9 @@ impl Default for Config {
             reload_notify: true,
             log_filter: true,
             reduce_motion: false,
+            ui_font: String::new(),
+            mono_font: String::new(),
+            color_scheme: "light".to_string(),
         }
     }
 }
@@ -142,6 +158,14 @@ pub fn downloads_dir() -> AppResult<PathBuf> {
     Ok(data_root()?.join("downloads"))
 }
 
+/// 配色方案目录：`%LOCALAPPDATA%\MCDevStudio\themes\`
+///
+/// 用户把纯 JSON 配色文件放进这里，文件名（不含 `.json`）即方案 id。
+/// 与内置的 light / dark 并存，互不覆盖。
+pub fn themes_dir() -> AppResult<PathBuf> {
+    Ok(data_root()?.join("themes"))
+}
+
 /// 热重载按键的合法码段（官方 `KeyBoardType` 枚举，`mod.common.minecraftEnum`）。
 ///
 /// 只收录能作为**独立单键**使用的键盘码。排除：
@@ -202,11 +226,15 @@ pub fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> AppResult<Option<
     if !path.is_file() {
         return Ok(None);
     }
-    let text = fs::read_to_string(path)?;
+    let raw = fs::read_to_string(path)?;
+    // 去掉 UTF-8 BOM：Windows 记事本与 PowerShell 的 `Set-Content -Encoding UTF8`
+    // 都会写 BOM，而 serde_json 不接受带 BOM 的文本。配置文件是用户可以手改的，
+    // 不剥掉 BOM 会让「用记事本改了配置 → 软件所有数据都读不出来」。
+    let text = raw.trim_start_matches('\u{feff}');
     if text.trim().is_empty() {
         return Ok(None);
     }
-    let value = serde_json::from_str(&text)?;
+    let value = serde_json::from_str(text)?;
     Ok(Some(value))
 }
 
@@ -266,5 +294,26 @@ mod tests {
             default
         );
         assert_eq!(default, 119, "默认应为 F8");
+    }
+
+    /// 带 UTF-8 BOM 的配置文件必须能读。
+    ///
+    /// 配置文件是用户可以手改的，记事本与 PowerShell 的
+    /// `Set-Content -Encoding UTF8` 都会写 BOM。不剥掉它，
+    /// 用户改一次配置就会让软件所有数据（项目/游戏/世界）都读不出来。
+    #[test]
+    fn reads_config_with_utf8_bom() {
+        let dir = std::env::temp_dir().join(format!("mcdev_cfg_bom_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        fs::write(&path, "\u{feff}{\"theme\":\"dark\",\"uiFont\":\"Consolas\"}").unwrap();
+
+        let cfg: Option<Config> = read_json(&path).unwrap();
+        let cfg = cfg.expect("应读到配置");
+        assert_eq!(cfg.theme, "dark");
+        assert_eq!(cfg.ui_font, "Consolas");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

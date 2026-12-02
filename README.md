@@ -458,7 +458,8 @@ MCDevStudio/
 
 | 模块 | 内容 |
 | --- | --- |
-| 界面框架 | 无边框窗口、可收起侧边栏、拖拽调宽、深浅主题、日志子窗口 |
+| 界面框架 | 无边框窗口、可收起侧边栏、拖拽调宽、日志子窗口 |
+| **外观** | **配色方案**（内置浅色/深色 + 用户 JSON 自定义方案，只覆盖颜色令牌）、**软件字体**、**控制台字体**（自定义字体名 + 自动回退链）、减弱动效；均跨窗口同步 |
 | **首页** | 四项状态条、最近编辑/测试、环境异常提示、**开发者数据**（今日新增收益与下载、本月与上月、昨日与 14 日均） |
 | 开发页 | 项目卡片、筛选搜索、新建/导入（**支持批量导入上级目录下的全部项目，已导入的自动跳过**）/配置/置顶/移除、右键菜单（含「通过 VSCode 打开」） |
 | **模板页** | **内置模板（空白/物品/方块）、导入 zip 模板包、从已有项目生成、删除；新建项目改为从模板实例化** |
@@ -694,6 +695,18 @@ python tools\build-icons.py
 
 [MIT](LICENSE) © 2026 THXE
 
-**字体不随软件分发。** 控制台按 `JetBrains Mono → Cascadia Mono → Cascadia Code → Consolas → monospace`
-的顺序逐级回退，取系统已安装的第一个可用字体；仓库与安装包均不含字体文件。
-前两者在用户机器上若存在，各自受 SIL Open Font License 1.1 约束，与本项目许可相互独立。
+**字体不随软件分发。** 界面与控制台各自有一套默认回退链，取系统已安装的第一个可用字体；
+仓库与安装包均不含字体文件。链上的 JetBrains Mono、Cascadia 系列若在用户机器上存在，
+各自受 SIL Open Font License 1.1 约束，与本项目许可相互独立。
+
+| 用途 | 默认回退链 |
+| --- | --- |
+| 软件字体 | Segoe UI Variable Text → Segoe UI → PingFang SC → Microsoft YaHei UI → Microsoft YaHei → system-ui → sans-serif |
+| 控制台字体 | JetBrains Mono → Cascadia Mono → Cascadia Code → Consolas → Courier New → monospace |
+
+两套都可以在「设置 → 外观」里填自己的首选字体名（逗号分隔多个候选），
+软件会自动把内置回退链接在后面，因此首选字体没装时界面仍然可读。
+
+**配色方案可以用纯 JSON 自定义**：把文件放进 `%LOCALAPPDATA%\MCDevStudio\themes\`，
+文件名即方案 id，只允许覆盖颜色令牌（字号、圆角、阴影、尺寸、字体不在白名单内）。
+格式与白名单见 [前端规范 §3.5.3](docs/前端规范.md)。

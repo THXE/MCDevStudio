@@ -153,9 +153,44 @@ pub fn route(req: Request) -> AppResult<Value> {
                 if let Some(v) = patch.get("reduceMotion").and_then(Value::as_bool) {
                     cfg.reduce_motion = v;
                 }
+                // ── 外观：字体 ──
+                // 存的是逗号分隔的候选列表（回退链）。空串表示用内置默认。
+                if let Some(v) = patch.get("uiFont").and_then(Value::as_str) {
+                    cfg.ui_font = v.to_string();
+                }
+                if let Some(v) = patch.get("monoFont").and_then(Value::as_str) {
+                    cfg.mono_font = v.to_string();
+                }
+                // ── 外观：配色方案 ──
+                if let Some(v) = patch.get("colorScheme").and_then(Value::as_str) {
+                    cfg.color_scheme = v.to_string();
+                }
             }
             config::save_config(&cfg)?;
             Ok(serde_json::to_value(cfg)?)
+        }
+
+        // ── 配色方案 ──
+        //
+        // 用户把纯 JSON 配色文件放进 %LOCALAPPDATA%\MCDevStudio\themes\，
+        // 软件扫描该目录列出方案。这里只读该目录，不接受渲染层传来的任意路径——
+        // 否则渲染层能让主进程读任意 .json 文件。
+        "theme.list" => {
+            let dir = crate::data::theme_scheme::ensure_themes_dir()?;
+            let schemes = crate::data::theme_scheme::list_user_schemes()?;
+            Ok(json!({
+                "dir": dir,
+                "schemes": schemes,
+            }))
+        }
+
+        // 读单个方案：渲染层按 id 取令牌覆盖表。
+        "theme.get" => {
+            let id = req.str_param("id")?;
+            match crate::data::theme_scheme::find_user_scheme(&id)? {
+                Some(scheme) => Ok(serde_json::to_value(scheme)?),
+                None => Err(AppError::not_found(format!("配色方案不存在：{}", id))),
+            }
         }
 
         // ── 游戏 ──

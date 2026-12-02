@@ -210,6 +210,13 @@ textarea,
   white-space: nowrap;
 }
 
+/* 等宽字体片段：用于设置页里展示路径、命令等需要字符对齐的内容 */
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
 .balance {
   text-wrap: balance;
 }

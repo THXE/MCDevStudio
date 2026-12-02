@@ -49,6 +49,7 @@ const { registerShellIpc } = require('./src/main/ipc/shell-ipc');
 const { registerCoreIpc } = require('./src/main/ipc/core-ipc');
 const { registerLogIpc } = require('./src/main/ipc/log-ipc');
 const { registerExportIpc, forwardExportEvent } = require('./src/main/ipc/export-ipc');
+const { registerThemeIpc } = require('./src/main/ipc/theme-ipc');
 
 const core = new CoreClient();
 
@@ -285,6 +286,8 @@ function registerIpc() {
   });
 
   registerExportIpc({ core });
+
+  registerThemeIpc({ core });
 
   // 登录与下载：网络与密码学全部在主进程完成（见 docs/登录与下载.md）。
   // 本文件只做装配，通道注册与状态机在 src/main/auth/ipc-auth.js。

@@ -32,6 +32,14 @@ import { state, ctx } from '../core/context.js';
 import { humanError } from '../core/errors.js';
 import { ILLEGAL_FOLDER, NS_RULE } from '../core/validation.js';
 import { keyLabel, virtualKeyOf } from '../keys.js';
+import {
+  applyColorScheme,
+  applyFonts,
+  applyMotionPreference as applyMotion,
+  listColorSchemes,
+  loadColorSchemes,
+  pushAppearance
+} from '../core/appearance.js';
 
 function syncSettings() {
   const gameSelect = $('#setDefaultGame');
@@ -49,33 +57,81 @@ function syncSettings() {
   $('#setKeepLogin').checked = state.config.keepLogin;
   $('#setReloadNotify').checked = state.config.reloadNotify;
   $('#setLogFilter').checked = state.config.logFilter;
-  $('#setTheme').value = state.config.theme;
   $('#setReduceMotion').checked = state.config.reduceMotion;
+  $('#setUiFont').value = state.config.uiFont || '';
+  $('#setMonoFont').value = state.config.monoFont || '';
   $('#setReloadKey').textContent = state.config.hotReloadKeyLabel;
+
+  renderColorSchemeOptions();
+}
+
+/**
+ * 渲染配色方案下拉。
+ *
+ * 列表 = 内置 light/dark + 用户 themes 目录里的方案。
+ * 当前方案若不在列表里（文件被删），补一个占位项，让用户看到真实状态
+ * 而不是下拉默默跳到别的方案。
+ */
+function renderColorSchemeOptions() {
+  const select = $('#setColorScheme');
+  if (!select) return;
+
+  const schemes = listColorSchemes();
+  const current = state.config.colorScheme || state.config.theme || 'light';
+  const known = schemes.some((item) => item.id === current);
+
+  select.innerHTML = '';
+  for (const item of schemes) {
+    select.append(el('option', { value: item.id }, [item.label]));
+  }
+  if (!known) {
+    select.append(el('option', { value: current }, [`${current}（不可用）`]));
+  }
+  select.value = current;
 }
 
 /**
  * 主题与动效偏好统一由主进程持有，切换后广播给所有窗口
  * （日志子窗口、后续可能出现的其它窗口都会同步）。
  */
-function pushAppearance() {
-  window.mcdev?.appearance.set({
-    theme: state.config.theme,
-    reduceMotion: state.config.reduceMotion
-  });
-}
 
-function applyTheme(theme) {
-  state.config.theme = theme;
-  document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
-  document.documentElement.style.colorScheme = theme === 'dark' ? 'dark' : 'light';
-  pushAppearance();
+function applyTheme(colorSchemeId) {
+  applyColorScheme(colorSchemeId, state.config);
+  pushAppearance(state.config);
 }
 
 function applyMotionPreference(reduce) {
-  state.config.reduceMotion = Boolean(reduce);
-  document.documentElement.dataset.reduceMotion = String(Boolean(reduce));
-  pushAppearance();
+  applyMotion(reduce, state.config);
+  pushAppearance(state.config);
+}
+
+/**
+ * 字体改动：应用到本窗口，提交时才同步给其它窗口与落盘。
+ *
+ * @param {boolean} persist 是否提交（输入过程中只做本地预览）
+ */
+function applyFontSettings(persist) {
+  state.config.uiFont = $('#setUiFont').value.trim();
+  state.config.monoFont = $('#setMonoFont').value.trim();
+  applyFonts(state.config);
+
+  if (!persist) return;
+
+  pushAppearance(state.config);
+  api
+    .setConfig({ uiFont: state.config.uiFont, monoFont: state.config.monoFont })
+    .catch(() => null);
+}
+
+/**
+ * 按当前 state.config 重新应用字体。
+ *
+ * 供 loadCore 在内核配置到达后调用——启动时 boot 用的是示例数据里的默认值，
+ * 真实字体偏好要等 `core.config.get` 返回后才拿到，那时需要再套用一次。
+ */
+function applyFontsFromConfig() {
+  applyFonts(state.config);
+  pushAppearance(state.config);
 }
 
 function initSettings() {
@@ -157,12 +213,54 @@ function initSettings() {
     api.setConfig({ logFilter: event.target.checked }).catch(() => null);
   });
 
-  $('#setTheme').addEventListener('change', (event) => {
-    state.config.theme = event.target.value;
-    applyTheme(event.target.value);
+  $('#setColorScheme').addEventListener('change', (event) => {
+    const id = event.target.value;
+    applyTheme(id);
     // 设置属次要操作：落盘失败不打断界面，内存态已生效
-    api.setConfig({ theme: event.target.value }).catch(() => null);
+    api
+      .setConfig({ colorScheme: id, theme: state.config.theme })
+      .catch(() => null);
   });
+
+  // 重新扫描 themes 目录：用户刚往里放了文件，不必重启软件
+  $('#btnRescanSchemes').addEventListener('click', async () => {
+    try {
+      const schemes = await loadColorSchemes();
+      renderColorSchemeOptions();
+      // 方案文件更新后，当前方案的颜色可能已变，重放一次
+      applyColorScheme(state.config.colorScheme, state.config);
+      pushAppearance(state.config);
+      toast(`已扫描到 ${schemes.length} 个自定义配色方案`);
+    } catch (error) {
+      toast(describeError(error), 'error');
+    }
+  });
+
+  // 打开 themes 目录：用户要往里放 .json 文件
+  $('#btnOpenSchemesDir').addEventListener('click', async () => {
+    try {
+      const result = await window.mcdev?.theme?.list();
+      const dir = result && result.dir;
+      if (!dir) throw new Error('无法定位配色方案目录');
+      await window.mcdev?.theme?.openDir({ dir });
+    } catch (error) {
+      toast(describeError(error), 'error');
+    }
+  });
+
+  // 字体：输入时只在本窗口实时预览（不发 IPC，避免每敲一个字符就推一次）；
+  // change 在失焦且值有变时触发，那时才落盘并同步给其它窗口。
+  $('#setUiFont').addEventListener('input', () => applyFontSettings(false));
+  $('#setMonoFont').addEventListener('input', () => applyFontSettings(false));
+  for (const id of ['#setUiFont', '#setMonoFont']) {
+    $(id).addEventListener('change', () => applyFontSettings(true));
+    $(id).addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        applyFontSettings(true);
+        event.target.blur();
+      }
+    });
+  }
 
   $('#setReduceMotion').addEventListener('change', (event) => {
     state.config.reduceMotion = event.target.checked;
@@ -284,4 +382,5 @@ export { initSettings };
 export { syncSettings };
 export { applyTheme };
 export { applyMotionPreference };
+export { applyFontsFromConfig };
 export { pushAppearance };

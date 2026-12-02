@@ -711,6 +711,51 @@
   width: 172px;
 }
 
+/* 配色方案行：下拉 + 两个按钮并排 */
+.setting-control-row .select {
+  width: 172px;
+}
+
+/* 字体输入与字体预览需要更宽的落点 */
+.setting-control-wide {
+  flex: 0 0 320px;
+}
+
+.setting-control-wide .input {
+  width: 100%;
+}
+
+/* 字体预览：两行分别用软件字体与控制台字体，让用户直观看到差异 */
+.font-preview {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 0.5px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.font-preview-ui {
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.font-preview-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .setting-control .path-picker {
   width: 260px;
 }

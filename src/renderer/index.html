@@ -528,17 +528,66 @@
               <!-- 外观 -->
               <div class="pane" id="pane-appearance" hidden>
                 <div class="pane-title">外观</div>
-                <div class="pane-desc">主题与动效偏好。</div>
+                <div class="pane-desc">配色方案、字体与动效偏好。</div>
 
                 <div class="setting-row">
                   <div class="setting-main">
-                    <div class="setting-label">主题</div>
+                    <div class="setting-label">配色方案</div>
+                    <div class="setting-desc">
+                      自定义方案放在 <span class="mono">%LOCALAPPDATA%\MCDevStudio\themes\</span>
+                    </div>
                   </div>
-                  <div class="setting-control">
-                    <select class="select" id="setTheme">
-                      <option value="light">浅色</option>
-                      <option value="dark">深色</option>
-                    </select>
+                  <div class="setting-control setting-control-row">
+                    <select class="select" id="setColorScheme"></select>
+                    <button class="btn sm" id="btnRescanSchemes" title="重新扫描配色方案目录">刷新</button>
+                    <button class="btn sm" id="btnOpenSchemesDir" title="打开配色方案目录">打开目录</button>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">软件字体</div>
+                    <div class="setting-desc">
+                      界面文字使用的字体。留空用内置默认；多个候选用逗号分隔，按顺序回退。
+                    </div>
+                  </div>
+                  <div class="setting-control setting-control-wide">
+                    <input
+                      class="input"
+                      id="setUiFont"
+                      placeholder="如 Segoe UI, Microsoft YaHei"
+                      spellcheck="false"
+                    />
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">控制台字体</div>
+                    <div class="setting-desc">
+                      日志窗口使用的等宽字体。留空用内置默认（JetBrains Mono 系）。
+                    </div>
+                  </div>
+                  <div class="setting-control setting-control-wide">
+                    <input
+                      class="input"
+                      id="setMonoFont"
+                      placeholder="如 JetBrains Mono, Consolas"
+                      spellcheck="false"
+                    />
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-main">
+                    <div class="setting-label">字体预览</div>
+                    <div class="setting-desc">上方字体设置实时生效后的样子</div>
+                  </div>
+                  <div class="setting-control setting-control-wide">
+                    <div class="font-preview" id="fontPreview">
+                      <div class="font-preview-ui">软件字体 · 中文 AaBb 0123</div>
+                      <div class="font-preview-mono">控制台 2026-12-02 19:00:00 [MOD] 日志行</div>
+                    </div>
                   </div>
                 </div>
 

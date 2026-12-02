@@ -1,17 +1,19 @@
 'use strict';
 
 /**
- * 跨窗口外观状态：主题、动效偏好。
+ * 跨窗口外观状态：配色方案、字体、动效。
  *
  * 为什么独立成模块：
- *   外观是**跨窗口共享**的状态——主窗口切暗色，日志子窗口必须跟着变，
+ *   外观是**跨窗口共享**的状态——主窗口切配色，日志子窗口必须跟着变，
  *   否则会出现「主窗口暗色、日志窗亮色」的割裂。为此状态以主进程为准：
  *   新建窗口在加载前注入初值，切换时广播给所有已存在窗口。
  *
- * 为未来主题功能铺路：
- *   这里只管「当前外观是什么」，不管「有哪些外观」。将来加多套主题
- *   （护眼、高对比、品牌色）时，只需在本模块扩展 `theme` 的取值集合与
- *   切换逻辑，窗口创建、原生背景色、广播链路都不必改。
+ * 状态字段：
+ *   - theme         实际生效的底色（light / dark），由 colorScheme 推导
+ *   - colorScheme   配色方案 id（内置 light/dark，或用户 JSON 方案的 id）
+ *   - uiFont        软件界面字体（逗号分隔的候选列表）
+ *   - monoFont      控制台字体
+ *   - reduceMotion  是否降低动效
  *
  * 单一数据源：`appearance` 对象是唯一真相。渲染层通过 `appearance:get`
  * 读取初值、`appearance:changed` 接收变更，不自行保存外观偏好。
@@ -22,12 +24,15 @@ const { BrowserWindow } = require('electron');
 /**
  * 外观状态。
  *
- * - `theme`：浅色 / 暗色。将来扩展主题时这里换成更通用的 `appearanceId`，
- *   保留 `theme` 作为兼容字段。
- * - `reduceMotion`：是否降低动效（无障碍偏好）。
+ * - `theme`：实际生效的底色。用户选自定义配色方案时，这里仍是它的 base
+ *   （light / dark），因为原生窗口底色只认这两档。
+ * - `colorScheme`：用户选的方案 id。渲染层据此加载令牌覆盖表。
  */
 const appearance = {
   theme: 'light',
+  colorScheme: 'light',
+  uiFont: '',
+  monoFont: '',
   reduceMotion: false
 };
 
@@ -39,10 +44,16 @@ const NATIVE_BACKGROUND = {
 
 /**
  * 当前外观的可序列化快照。
- * @returns {{ theme: string, reduceMotion: boolean }}
+ * @returns {{ theme: string, colorScheme: string, uiFont: string, monoFont: string, reduceMotion: boolean }}
  */
 function appearancePayload() {
-  return { theme: appearance.theme, reduceMotion: appearance.reduceMotion };
+  return {
+    theme: appearance.theme,
+    colorScheme: appearance.colorScheme,
+    uiFont: appearance.uiFont,
+    monoFont: appearance.monoFont,
+    reduceMotion: appearance.reduceMotion
+  };
 }
 
 /**
@@ -74,21 +85,47 @@ function applyNativeAppearance(win) {
 /**
  * 设置外观并广播。
  *
- * @param {{ theme?: string, reduceMotion?: boolean }} patch
- * @returns {{ theme: string, reduceMotion: boolean }} 生效后的快照
+ * @param {{ theme?: string, colorScheme?: string, uiFont?: string, monoFont?: string, reduceMotion?: boolean }} patch
+ * @returns {{ theme: string, colorScheme: string, uiFont: string, monoFont: string, reduceMotion: boolean }}
  */
 function setAppearance(patch) {
   const next = patch || {};
-  if (typeof next.theme === 'string' && next.theme) {
+
+  if (typeof next.colorScheme === 'string' && next.colorScheme) {
+    appearance.colorScheme = next.colorScheme;
+  }
+  // theme 由渲染层算好（自定义方案会给出它的 base），主进程不猜
+  if (typeof next.theme === 'string' && (next.theme === 'light' || next.theme === 'dark')) {
     appearance.theme = next.theme;
+  }
+  if (typeof next.uiFont === 'string') {
+    appearance.uiFont = next.uiFont;
+  }
+  if (typeof next.monoFont === 'string') {
+    appearance.monoFont = next.monoFont;
   }
   if (typeof next.reduceMotion === 'boolean') {
     appearance.reduceMotion = next.reduceMotion;
   }
-  broadcastAppearance();
-  applyNativeAppearance(null);
+
   BrowserWindow.getAllWindows().forEach((win) => applyNativeAppearance(win));
+  broadcastAppearance();
   return appearancePayload();
+}
+
+/**
+ * 直接覆盖内部状态（启动时按已保存的配置初始化，不广播）。
+ * @param {{ theme?: string, colorScheme?: string, uiFont?: string, monoFont?: string, reduceMotion?: boolean }} patch
+ */
+function primeAppearance(patch) {
+  const next = patch || {};
+  if (typeof next.colorScheme === 'string' && next.colorScheme) {
+    appearance.colorScheme = next.colorScheme;
+  }
+  if (next.theme === 'light' || next.theme === 'dark') appearance.theme = next.theme;
+  if (typeof next.uiFont === 'string') appearance.uiFont = next.uiFont;
+  if (typeof next.monoFont === 'string') appearance.monoFont = next.monoFont;
+  if (typeof next.reduceMotion === 'boolean') appearance.reduceMotion = next.reduceMotion;
 }
 
 /**
@@ -109,6 +146,7 @@ module.exports = {
   broadcastAppearance,
   applyNativeAppearance,
   setAppearance,
+  primeAppearance,
   injectAppearance,
   NATIVE_BACKGROUND
 };

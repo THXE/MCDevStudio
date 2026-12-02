@@ -151,11 +151,20 @@ export function hasOverlay() {
   return overlayStack.length > 0;
 }
 
-/* ---------- 外观（主题 / 动效偏好） ---------- */
+/* ---------- 外观（配色 / 字体 / 动效偏好） ---------- */
 
 /**
  * 应用外观到当前文档。
  * 同时写入 color-scheme，让原生滚动条、表单控件、窗体底色跟随主题。
+ *
+ * 日志子窗口与主窗口共用本函数：两边都从主进程拿同一份 payload，
+ * 因此字体与配色天然一致，不会出现「主窗口换了字体、日志窗还是旧字体」。
+ *
+ * 注意：用户自定义配色方案的令牌覆盖表**不在** payload 里（体积大且
+ * 只有主窗口需要），子窗口只跟 base 底色。日志窗的 Console 用色本身就
+ * 是中性色，不需要跟随强调色。
+ *
+ * @param {{ theme?: string, reduceMotion?: boolean, uiFont?: string, monoFont?: string }} payload
  */
 export function applyAppearance(payload = {}) {
   const theme = payload.theme === 'dark' ? 'dark' : 'light';
@@ -166,7 +175,53 @@ export function applyAppearance(payload = {}) {
   root.dataset.reduceMotion = String(reduceMotion);
   root.style.colorScheme = theme;
 
+  // 字体：与主窗口保持一致（空串表示回到内置默认）
+  applyFontVars(root, payload.uiFont, payload.monoFont);
+
   return { theme, reduceMotion };
+}
+
+/** 内置回退链，与 core/appearance.js 保持一致（子窗口不 import 主窗口模块） */
+const DEFAULT_UI_CHAIN = [
+  'Segoe UI Variable Text',
+  'Segoe UI',
+  'PingFang SC',
+  'Microsoft YaHei UI',
+  'Microsoft YaHei',
+  'system-ui',
+  'sans-serif'
+];
+const DEFAULT_MONO_CHAIN = [
+  'JetBrains Mono',
+  'Cascadia Mono',
+  'Cascadia Code',
+  'Consolas',
+  'Courier New',
+  'monospace'
+];
+
+/** 把用户填的字体名展开成 font-family 值（与 core/appearance.js 同规则） */
+function buildStack(input, chain) {
+  const custom = String(input || '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean)
+    .map((name) => (/[\s]/.test(name) ? `"${name}"` : name));
+  const defaults = chain.map((name) =>
+    ['system-ui', 'sans-serif', 'monospace'].includes(name) || !/[\s]/.test(name)
+      ? name
+      : `"${name}"`
+  );
+  return [...custom, ...defaults].join(', ');
+}
+
+/** 写入字体变量；空值表示回落到 CSS 内置默认 */
+function applyFontVars(root, uiFont, monoFont) {
+  if (uiFont) root.style.setProperty('--font-ui', buildStack(uiFont, DEFAULT_UI_CHAIN));
+  else root.style.removeProperty('--font-ui');
+
+  if (monoFont) root.style.setProperty('--font-mono', buildStack(monoFont, DEFAULT_MONO_CHAIN));
+  else root.style.removeProperty('--font-mono');
 }
 
 /**

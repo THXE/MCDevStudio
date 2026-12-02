@@ -220,6 +220,9 @@ export const CONFIG = {
   reloadNotify: true,
   logFilter: true,
   theme: 'light',
+  colorScheme: 'light',
+  uiFont: '',
+  monoFont: '',
   reduceMotion: false,
   keepLogin: true,
   projectRoot: ''

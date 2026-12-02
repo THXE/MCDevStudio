@@ -148,5 +148,21 @@ contextBridge.exposeInMainWorld('mcdev', {
       ipcRenderer.on('export:event', listener);
       return () => ipcRenderer.removeListener('export:event', listener);
     }
+  },
+
+  /**
+   * 用户配色方案。契约见 docs/前端规范.md 3.5.3 与 docs/项目结构.md。
+   *
+   * 配色文件由用户放进 `%LOCALAPPDATA%\MCDevStudio\themes\*.json`，
+   * 软件扫描该目录列出方案。渲染层只能传 id，路径由内核按 id 拼——
+   * 不让渲染层借这条通道读任意文件。
+   *
+   * list 返回 `{ dir, schemes: [{ id, name, base, colors, ignored }] }`；
+   * get 返回单个方案，不存在时 reject（NotFound）。
+   */
+  theme: {
+    list: () => ipcRenderer.invoke('theme:list'),
+    get: (payload) => ipcRenderer.invoke('theme:get', payload),
+    openDir: (payload) => ipcRenderer.invoke('theme:openDir', payload)
   }
 });

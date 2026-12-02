@@ -31,8 +31,9 @@ import { api, describeError } from '../api.js';
 import { state, ctx } from '../core/context.js';
 import { humanError } from '../core/errors.js';
 import { ILLEGAL_FOLDER, NS_RULE } from '../core/validation.js';
+import { initAppearance } from '../core/appearance.js';
 
-function boot() {
+async function boot() {
   ctx.call('window', 'initWindowControls');
   ctx.call('sidebar', 'initSidebarResize');
   ctx.call('navigation', 'initNav');
@@ -56,12 +57,10 @@ function boot() {
   initTooltips();
   bindConfirm();
 
-  // 主窗口启动时以自己的配置为准，并推送给主进程（子窗口据此继承）
-  document.documentElement.dataset.theme = state.config.theme === 'dark' ? 'dark' : 'light';
-  document.documentElement.dataset.reduceMotion = String(Boolean(state.config.reduceMotion));
-  document.documentElement.style.colorScheme =
-    state.config.theme === 'dark' ? 'dark' : 'light';
-  ctx.call('settings', 'pushAppearance');
+  // 外观：配色方案 + 字体 + 动效各应用一次，并推给主进程（子窗口据此继承）。
+  // 这一步要等配色方案目录扫描完，所以 boot 是异步的；先 await 再渲染，
+  // 避免界面先以默认配色刷一帧再跳到用户配色。
+  await initAppearance(state.config);
 
   // 先用内核未就绪时的空态渲染一次，避免首屏空白；随后用真实数据覆盖
   ctx.call('login', 'syncAccount');
