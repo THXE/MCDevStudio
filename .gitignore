@@ -7,6 +7,7 @@ node_modules/
 package-lock.json.bak
 pnpm-lock.yaml.bak
 
+docs/
 
 /target/
 **/target/
@@ -80,20 +81,13 @@ tmp/
 temp/
 .temp/
 *.tmp
-# ── MCDevStudio 项目特有 ──
-# 构建产物（截图、临时目录、内核二进制）
-# 只忽略仓库根下的 build/：不带前导斜杠的 build/ 会连 tools/build/ 一起吃掉，
-# 打包用的卸载宏与图标生成脚本都放在那里。
 /build/
-# 开发期自动化截图，属于产物
 /build/shots/
 
 # 内核编译产物
 core/target/
 
-# Python 字节码缓存（tools/build/build-icons.py 运行时产生）
 __pycache__/
 *.pyc
 
-# 工具脚本产生的临时/探针输出
 tools/*.log
