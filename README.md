@@ -10,11 +10,12 @@
     <img src="https://img.shields.io/badge/Rust-1.97.1-000000?logo=rust&logoColor=white" alt="Rust 1.97.1">
     <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11">
   </p>
-</div>
-<a href="https://github.com/THXE/MCDevStudio/releases/download/v0.1.0/MCDevStudio-0.1.0-Setup.exe" 
+  <a href="https://github.com/THXE/MCDevStudio/releases/download/v0.1.0/MCDevStudio-0.1.0-Setup.exe" 
    style="color: #2b8eff; text-align: center; display: block; text-decoration: underline;">
   Windows最新版安装包下载
-</a>
+  </a>
+</div>
+
 
 
 ---
