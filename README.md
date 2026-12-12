@@ -136,7 +136,7 @@ cargo 连不上。
 **安装依赖**
 
 ```powershell
-npm install electron
+npm install
 ```
 
 **编译Rust内核**
