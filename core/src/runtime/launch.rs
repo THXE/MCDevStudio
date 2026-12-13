@@ -1166,6 +1166,10 @@ mod tests {
     /// 这里用一个非链接的真实目录验证：内容必须完好保留。
     #[test]
     fn remove_link_keeps_real_directory_intact() {
+        // remove_link 遇到真实目录会往日志缓冲写一行提示；
+        // 不拿日志锁会与 logbuf 的 seq 断言用例互相干扰（实测会多 1 行）
+        let _guard = crate::runtime::logbuf::test_lock();
+
         let base = std::env::temp_dir().join(format!("mcdev_remove_link_{}", std::process::id()));
         let real_dir = base.join("real_pack");
         let _ = fs::remove_dir_all(&base);
@@ -1191,6 +1195,8 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn remove_link_removes_junction_without_touching_target() {
+        let _guard = crate::runtime::logbuf::test_lock();
+
         let base = std::env::temp_dir().join(format!("mcdev_remove_link_j_{}", std::process::id()));
         let target = base.join("target_dir");
         let link = base.join("link_dir");

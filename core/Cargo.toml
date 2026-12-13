@@ -1,8 +1,12 @@
 [package]
 name = "mcdev-core"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "MCDevStudio business core (JSON-RPC over stdio)"
+
+[lib]
+name = "mcdev_core"
+path = "src/lib.rs"
 
 [[bin]]
 name = "mcdev-core"

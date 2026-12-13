@@ -1,0 +1,25 @@
+[package]
+name = "mcdve"
+version = "1.0.0"
+edition = "2021"
+description = "MCDevStudio CLI（命令行入口）"
+license = "MIT"
+
+[[bin]]
+name = "mcdve"
+path = "src/main.rs"
+
+[dependencies]
+# 业务能力全部来自共享内核，CLI 不另写一份
+mcdev-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 参数解析用 clap：手写解析器只会把「帮助文案、未知参数、取值形式」这些
+# 已经解决的问题再实现一遍，并且必然漏边界。clap 是纯 Rust，不带 C 依赖。
+clap = { version = "4", features = ["derive"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true

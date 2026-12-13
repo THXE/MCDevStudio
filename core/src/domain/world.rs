@@ -19,6 +19,13 @@ pub struct World {
     pub size_mb: f64,
     #[serde(default)]
     pub game_id: Option<String>,
+    /// 首次生成存档时使用的世界参数（`launch::WorldOptions` 的 JSON 形态）。
+    ///
+    /// 存档目录由游戏在首次启动时创建，所以在「登记世界」和「第一次开测」之间
+    /// 必须先把这个参数存起来——Desktop 只是把它放在渲染进程内存里，
+    /// 命令行做不到（两个进程），因此落到注册表。已生成的存档不再消费它。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -163,11 +170,61 @@ pub fn scan_worlds(registry: &WorldRegistry) -> AppResult<Vec<World>> {
             last_played_at: modified_iso(&dir),
             size_mb: (dir_size_mb(&dir) * 10.0).round() / 10.0,
             game_id: registered.and_then(|w| w.game_id.clone()),
+            options: registered.and_then(|w| w.options.clone()),
         });
     }
 
     worlds.sort_by(|a, b| b.last_played_at.cmp(&a.last_played_at));
     Ok(worlds)
+}
+
+/// 登记一个「还没生成存档」的世界。
+///
+/// 真正的存档目录由游戏在第一次启动时创建（见 `docs/启动测试.md`），
+/// 所以这里只写注册表，不碰 `minecraftWorlds\`。
+///
+/// 返回写入后的记录。同一个 `level_id` 已登记时报 `Conflict`——覆盖会静默
+/// 改掉别人项目的世界归属。
+pub fn create(
+    level_id: &str,
+    project_id: Option<String>,
+    display_name: &str,
+    options: Option<serde_json::Value>,
+) -> AppResult<World> {
+    validate_level_id(level_id)?;
+
+    let mut registry = load_registry()?;
+    if registry.worlds.iter().any(|w| w.level_id == level_id) {
+        return Err(AppError::conflict(format!(
+            "世界标识已被登记：{}",
+            level_id
+        )));
+    }
+
+    let record = World {
+        level_id: level_id.to_string(),
+        project_id,
+        display_name: if display_name.trim().is_empty() {
+            level_id.to_string()
+        } else {
+            display_name.trim().to_string()
+        },
+        last_played_at: Some(crate::domain::game::now_iso8601()),
+        size_mb: 0.0,
+        game_id: None,
+        options,
+    };
+
+    registry.worlds.push(record.clone());
+    save_registry(&registry)?;
+    Ok(record)
+}
+
+/// 存档是否已经真实存在（游戏已生成过）。
+pub fn world_exists(level_id: &str) -> bool {
+    config::minecraft_worlds_dir()
+        .map(|root| is_valid_world(&root.join(level_id)))
+        .unwrap_or(false)
 }
 
 /// 生成新存档标识：mcdev_test_<32 hex>

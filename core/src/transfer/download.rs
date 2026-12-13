@@ -16,7 +16,6 @@ use crate::data::config;
 use crate::error::{AppError, AppResult};
 use crate::domain::game::{now_iso8601, EXE_NAME, MARKER_NAME, PATCH_NAME};
 use crate::io::hash::Md5;
-use crate::rpc;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -651,8 +650,7 @@ fn progress_payload(done: usize, total: usize, current: &str, counted: usize) ->
 /// 让 JSON 解析失败，前端会看到莫明其妙的协议错误。锁的作用域覆盖
 /// 「序列化 + 写 + flush」整行。
 fn notify(method: &str, params: Value) {
-    let message = rpc::notification(method, params);
-    let _ = crate::write_stdout_line(&message);
+    crate::emit_notification(method, params);
 }
 
 /// `download.check.cancel`：置取消标志。无任务也是成功（幂等）。

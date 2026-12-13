@@ -165,6 +165,24 @@ pub fn route(req: Request) -> AppResult<Value> {
                 if let Some(v) = patch.get("colorScheme").and_then(Value::as_str) {
                     cfg.color_scheme = v.to_string();
                 }
+                // CLI 的 dev.default-renderer / dev.default-skin：Desktop 不写这两项，
+                // 但读的是同一个结构体，所以它会原样保留（load → patch → save）。
+                if let Some(v) = patch.get("defaultRenderer") {
+                    let code = v
+                        .as_u64()
+                        .ok_or_else(|| AppError::invalid("渲染引擎必须是数字（0 = OpenGL，1 = RenderDragon）"))?;
+                    if code > 1 {
+                        return Err(AppError::invalid("渲染引擎只能是 0（OpenGL）或 1（RenderDragon）"));
+                    }
+                    cfg.default_renderer = code as u8;
+                }
+                if let Some(v) = patch.get("defaultSkin").and_then(Value::as_str) {
+                    let skin = v.trim().to_ascii_lowercase();
+                    if skin != "steve" && skin != "alex" {
+                        return Err(AppError::invalid("皮肤只能是 steve 或 alex"));
+                    }
+                    cfg.default_skin = skin;
+                }
             }
             config::save_config(&cfg)?;
             Ok(serde_json::to_value(cfg)?)
@@ -608,6 +626,7 @@ pub fn route(req: Request) -> AppResult<Value> {
                     last_played_at: Some(game::now_iso8601()),
                     size_mb: 0.0,
                     game_id: None,
+                    options: None,
                 });
             }
             world::save_registry(&registry)?;
@@ -621,6 +640,39 @@ pub fn route(req: Request) -> AppResult<Value> {
             Ok(json!({ "removed": level_id }))
         }
         "world.newLevelId" => Ok(json!({ "levelId": world::new_level_id() })),
+        // 登记一个「尚未生成存档」的世界。命令行 `world create` 走这条：
+        // 存档目录只能由游戏在首次启动时创建，命令行无法凭空造出一个合法存档。
+        "world.create" => {
+            let level_id = req
+                .opt_str("levelId")
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(world::new_level_id);
+            let project_id = req.opt_str("projectId").filter(|s| !s.is_empty());
+            let display_name = req.opt_str("displayName").unwrap_or_default();
+            let options = req.get("options").cloned().filter(|v| !v.is_null());
+            let record = world::create(&level_id, project_id, &display_name, options)?;
+            Ok(serde_json::to_value(record)?)
+        }
+        // 只读注册表的世界列表（含未生成存档的条目）。
+        // `world.list` 扫的是磁盘，命令行刚登记的世界在首次开测前扫不到，
+        // 所以世界管理命令一律以注册表为事实来源，`exists` 表示存档是否已生成。
+        "world.listRegistered" => {
+            let registry = world::load_registry()?;
+            let mut list = registry.worlds;
+            list.sort_by(|a, b| b.last_played_at.cmp(&a.last_played_at));
+            let items: Vec<Value> = list
+                .into_iter()
+                .map(|item| {
+                    let exists = world::world_exists(&item.level_id);
+                    let mut value = serde_json::to_value(&item).unwrap_or(Value::Null);
+                    if let Some(obj) = value.as_object_mut() {
+                        obj.insert("exists".to_string(), json!(exists));
+                    }
+                    value
+                })
+                .collect();
+            Ok(json!({ "worlds": items }))
+        }
         "world.export" => {
             // 导出把整个存档目录复制到用户指定位置，targetDir 是外部路径，
             // 只能是目录：文件名由 levelId 决定，避免同名存档互相覆盖到意外位置。
@@ -817,6 +869,7 @@ pub fn route(req: Request) -> AppResult<Value> {
                         last_played_at: Some(game::now_iso8601()),
                         size_mb: 0.0,
                         game_id: Some(game_id),
+                        options: None,
                     });
                     let _ = world::save_registry(&reg);
                 }

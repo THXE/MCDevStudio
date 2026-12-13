@@ -37,12 +37,14 @@ pub fn write_text_atomic(target: &std::path::Path, text: &str) -> AppResult<()> 
     ensure_parent(target)?;
     let tmp = temp_path(target);
 
-    if std::fs::write(&tmp, text.as_bytes()).is_err() {
+    // 必须把 OS 错误原样带出来：只报两个路径等于说「失败了」，
+    // 排查时还需要再去猜是权限、磁盘满还是路径不存在
+    if let Err(err) = std::fs::write(&tmp, text.as_bytes()) {
         let _ = std::fs::remove_file(&tmp);
         return Err(crate::error::AppError::io(format!(
-            "原子写文本失败（{}）：{}",
+            "原子写文本失败（{}）：写入临时文件出错（{}）",
             target.display(),
-            tmp.display()
+            err
         )));
     }
 
@@ -59,12 +61,12 @@ pub fn write_bytes_atomic(target: &std::path::Path, bytes: &[u8]) -> AppResult<(
     ensure_parent(target)?;
     let tmp = temp_path(target);
 
-    if std::fs::write(&tmp, bytes).is_err() {
+    if let Err(err) = std::fs::write(&tmp, bytes) {
         let _ = std::fs::remove_file(&tmp);
         return Err(crate::error::AppError::io(format!(
-            "原子写字节失败（{}）：{}",
+            "原子写字节失败（{}）：写入临时文件出错（{}）",
             target.display(),
-            tmp.display()
+            err
         )));
     }
 

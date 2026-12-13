@@ -595,16 +595,28 @@ fn reset_for_test() {
     }
 }
 
+/// 测试互斥：本模块是全局单例，`cargo test` 默认多线程并行，不串行化就会
+/// 互相清空对方的桶。
+///
+/// 放在模块级而不是 `mod tests` 里，是因为**别的模块的测试也会间接写日志**：
+/// 例如 `runtime::launch::remove_link` 遇到真实目录会 push 一行
+/// 「跳过同名真实目录」，与这里按 seq 严格断言的用例并行时，会让
+/// `latest_seq` 多 1。那类测试必须同样先拿这把锁。
+#[cfg(test)]
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+/// 测试期拿全局日志锁（供其它模块的测试调用）
+#[cfg(test)]
+pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// 本模块用的是全局单例，cargo test 默认多线程并行跑，
-    /// 不串行化就会互相清空对方的桶。所有用例都先拿这把锁。
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
-
     fn fixture() -> std::sync::MutexGuard<'static, ()> {
-        let guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = test_lock();
         reset_for_test();
         guard
     }

@@ -4,6 +4,7 @@ use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 pub const APP_DIR_NAME: &str = "MCDevStudio";
 pub const GAME_DATA_DIR: &str = "MinecraftPE_Netease";
@@ -40,6 +41,13 @@ pub struct Config {
     /// 当前使用的配色方案 id。
     /// 内置值 `light` / `dark`；其余取 `themes/` 目录下的文件名（不含 .json）。
     pub color_scheme: String,
+
+    /// 启动测试未显式指定渲染引擎时的默认值：0 = OpenGL，1 = RenderDragon。
+    /// Desktop 的开测弹窗每次都会显式传引擎，因此不受影响；
+    /// 命令行才是真正需要「记住上次选择」的场景。
+    pub default_renderer: u8,
+    /// 启动测试未显式指定皮肤时的默认值：`steve` / `alex`。
+    pub default_skin: String,
 }
 
 impl Default for Config {
@@ -59,12 +67,42 @@ impl Default for Config {
             ui_font: String::new(),
             mono_font: String::new(),
             color_scheme: "light".to_string(),
+            default_renderer: 0,
+            default_skin: "steve".to_string(),
         }
     }
 }
 
+/// 数据根目录的进程级覆盖（CLI 的 `--data-dir`）。
+///
+/// 用全局静态而不是参数透传：`data_root()` 被几十处业务代码调用，
+/// 让每个调用点都带一个「根目录」参数会把接口改得面目全非；
+/// 而「一个进程只处理一个数据根目录」本来就是 CLI 与 Desktop 的既有前提。
+static DATA_ROOT_OVERRIDE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// 安装数据根目录覆盖。`None` 表示回到系统默认（`%LOCALAPPDATA%\MCDevStudio`）。
+///
+/// 必须在任何业务调用之前完成——它影响所有注册表与缓存路径。
+pub fn set_data_root_override(path: Option<PathBuf>) {
+    let mut guard = match DATA_ROOT_OVERRIDE.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    *guard = path;
+}
+
 /// 所有软件自有数据的根目录
 pub fn data_root() -> AppResult<PathBuf> {
+    {
+        let guard = match DATA_ROOT_OVERRIDE.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(dir) = guard.as_ref() {
+            return Ok(dir.clone());
+        }
+    }
+
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .ok_or_else(|| AppError::io("无法定位 LOCALAPPDATA 目录"))?;

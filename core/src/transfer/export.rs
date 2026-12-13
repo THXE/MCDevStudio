@@ -16,7 +16,6 @@ use crate::data::config;
 use crate::error::{AppError, AppResult};
 use crate::data::gitignore::{Gitignore, GITIGNORE_FILE_NAME};
 use crate::domain::project;
-use crate::rpc;
 use crate::domain::world;
 use crate::data::zipwriter::ZipWriter;
 use serde_json::{json, Value};
@@ -773,8 +772,7 @@ fn progress_payload(
 /// **必须与 main.rs 主循环共用 stdout 锁**：两个线程各写半行会让 JSON 解析失败，
 /// 前端会看到莫明其妙的协议错误。锁的作用域覆盖「序列化 + 写 + flush」整行。
 fn notify(method: &str, params: Value) {
-    let message = rpc::notification(method, params);
-    let _ = crate::write_stdout_line(&message);
+    crate::emit_notification(method, params);
 }
 
 #[cfg(test)]
