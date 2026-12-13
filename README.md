@@ -1,4 +1,4 @@
-![MCDevStudio](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/icon.png)
+![MCDevStudio](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/icon-128.png)
 
 # MCDevStudio
 
