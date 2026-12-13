@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/icon.png" width="120" alt="MCDevStudio 图标">
   <h1>MCDevStudio</h1>
-  <p>你的最后一个《我的世界》网易基岩版开发工具<strong></strong>
+  <p>适用于《我的世界》网易基岩版开发工具正常GUI与CLI调用<strong></strong>
   <p>用 Electron + Rust 构建软件解决《我的世界》网易基岩版ADDON开发中最常用的需求，清新的web界面会令你耳目一新 </p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -116,15 +116,11 @@
 
 **Q1 为什么 Rust 编译成sidecar？**
 
-故障隔离、异步、方便打包、便于测试。
-
+故障隔离、异步、方便打包、便于测试，CLI可以版本可以独立发现无需携带Noderuntime和Chromium 
+、
 **Q2 为什么前端不用框架？**
 
 没必要。
-
-**Q3 为什么不用Cargo包而是自己构建？**
-
-cargo 连不上。
 
 ---
 
@@ -202,10 +198,9 @@ node node_modules\electron\cli.js . --eval=home --eval-file=probe/probe-brand.js
 ## 快速开始
 
 ```powershell
-# 装依赖
+
 npm install electron
 
-# 编译内核
 $env:TMP = "$PWD\build\_tmp"; $env:TEMP = $env:TMP
 New-Item -ItemType Directory $env:TMP -Force | Out-Null
 cargo build --release --manifest-path core\Cargo.toml
@@ -228,6 +223,7 @@ MCDevStudio/
 ├── src/
 │   ├── main/                   主进程
 │   └── renderer/               前端
+├── cli/                    CLI源码及其构建产物
 │
 ├── docs/                   文档
 ├── tools/                  开发期自动化脚本（含各模块自测与探针）
@@ -247,28 +243,20 @@ MCDevStudio/
 
 <br>
 
-**怎么拿到**
+**下载**
 
 | 方式 | 说明 |
 | --- | --- |
 | 便携包 | 同一 Release 里的 `mcdve-1.0.0-portable.zip`（内含 `mcdve.exe` + `templates/` + 说明），解压即用，**不写任何环境变量** |
 | 安装包自带 | `<安装目录>\resources\bin\mcdve.exe`，安装向导可选「加入 PATH」 |
-| 自己编译 | `cargo build --release --manifest-path cli\Cargo.toml` |
 
 <br>
 
-**第一次用**
+**第一次尝试**
 
-```powershell
-.\mcdve.exe doctor      # 环境自检：数据目录 / 注册表 / 账号 / 模板 / 权限 / AI Skill / PATH
-.\mcdve.exe --help
-```
-
-```
-① mcdve project create --name MyAddon --namespace my_addon --template blank
-② mcdve dev test MyAddon            # 前台开测，实时打日志；Ctrl+C 停止
-③ 改脚本后：mcdve dev reload         # 热重载（结果看日志里 [MCDevHotReload] ok）
-④ mcdve dev logs --follow / mcdve dev status / mcdve dev stop
+```cmd
+mcdve doctor      # 环境自检：数据目录 / 注册表 / 账号 / 模板 / 权限 / AI Skill / PATH
+mcdve --help
 ```
 
 <br>
@@ -286,10 +274,10 @@ MCDevStudio/
 | `template` | `list` `info` `install`（目录） `remove` |
 | `doctor` | 环境诊断（12 项） |
 
-- **机器可读**：所有命令支持 `--format json`，stdout 只有一个 `{success,data,error}` 对象，诊断信息走 stderr。
+- **机器可读**：所有命令支持 `--format json`，stdout 只有一个 `{success,data,error}` 对象，诊断信息 stderr。
 - **稳定退出码**：`0` 成功、`1` 通用、`2` 参数、`3` 不存在、`4` 冲突、`5` 权限、`7` 配置、`8` 用户取消、`9` 进程启动失败。
-- **隔离**：`--data-dir <目录>` 用一份独立数据，不会碰你真实的项目与存档。
-- **明确的不支持**：`game download`（下载在桌面版）、`auth login`（授权链路只在桌面版）、`template install <zip>`（只收已解压目录）。
+- **隔离**：`--data-dir <目录>` 支持所有独立数据。
+- **不支持**：`game download`（下载在桌面版js 侧）、`auth login`（授权链路只在桌面版）、`template install <zip>`（只收已解压目录）。
 
 > 完整契约（命令面、输出协议、任务宿主模型、能力边界、验证记录）见 [docs/CLI.md](docs/CLI.md)。
 
@@ -297,10 +285,9 @@ MCDevStudio/
 
 ## AI Skill
 
-安装程序可以顺带装一个 **AI 助手用的 skill：`mcne-modsdk-test`**。
-它不是给软件用的，而是让 Claude Code / Codex / Pi / ZCode 这类编码助手**知道怎么用 `mcdve`**
+安装程序可以顺带装一个 **AI Agent用的 skill：`mcne-modsdk-test`**。
 把「改代码 → 开测 → 看日志 → 热重载」的闭环跑起来——包括什么时候该用前台、什么时候该看哪条日志、
-CLI 哪些事做不到（别让 AI 去瞎试）。
+CLI 哪些事做不到
 
 <br>
 
