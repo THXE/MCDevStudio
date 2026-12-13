@@ -1,7 +1,7 @@
 {
   "name": "mcdevstudio",
   "productName": "MCDevStudio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCDevStudio is a lightweight tool built specifically for Minecraft NetEase Edition developers.",
   "author": "tianhe",
   "license": "MIT",
@@ -12,7 +12,8 @@
     "shot": "electron . --shot=home",
     "build": "node tools/build/build-win.js --win --x64 --publish never",
     "build:win": "node tools/build/build-win.js --win nsis --x64 --publish never",
-    "build:dir": "node tools/build/build-win.js --win --x64 --dir --publish never"
+    "build:dir": "node tools/build/build-win.js --win --x64 --dir --publish never",
+    "build:release": "node tools/build/build-release.js"
   },
   "devDependencies": {
     "electron": "^45.4.1",

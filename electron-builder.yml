@@ -63,6 +63,20 @@ extraResources:
     to: core/mcdev-core.exe
   - from: templates
     to: templates
+  # CLI 命令行产品（独立构建产物，见 docs/CLI.md）。
+  # 位置按 CLI-PRD 14.1 约定放 resources/bin/：
+  #   - 可以在终端 / CI 里直接调用；
+  #   - Desktop 需要时可作为子进程调用同一份文件，不再另编一个版本；
+  #   - 它向上找 templates/ 时正好命中 resources/templates（同一份内置模板）。
+  # 必须先 `cargo build --release --manifest-path cli\Cargo.toml`，与内核同理。
+  - from: cli/target/release/mcdve.exe
+    to: bin/mcdve.exe
+  # AI 开发测试 skill 的离线源：安装器把它复制（并替换 {{MCDVE}} 占位符）到用户 skills 目录
+  - from: skills
+    to: skills
+  # 安装/卸载时调用的小工具（PATH 写入与移除、skill 安装两条路径）
+  - from: tools/build/installer-helper.ps1
+    to: installer-helper.ps1
 
 win:
   target:
@@ -88,7 +102,8 @@ nsis:
   # 显式关闭：卸载绝不删除任何用户数据（游戏列表 / 项目 / 存档 / 登录凭据 / 模板 / 下载缓存 / 配置）。
   deleteAppDataOnUninstall: false
   # 自定义卸载宏：卸载时清掉 %APPDATA%\MCDevStudio\ 下的 Electron 纯缓存目录。
-  include: tools/build/uninstaller.nsh
+  # 自定义宏：安装页（AI Skill / PATH）、PATH 写入、skill 安装、卸载清理
+  include: tools/build/installer.nsh
   artifactName: MCDevStudio-${version}-Setup.exe
   # 没有配置自动更新发布源，不生成 blockmap / latest.yml。
   differentialPackage: false
