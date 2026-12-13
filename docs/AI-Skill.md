@@ -58,7 +58,12 @@ skill 正文里所有 CLI 调用都写成 `{{MCDVE}}`。安装时按下面的规
 | --- | --- |
 | 离线 + 已加 PATH | `mcdve` |
 | 离线 + 未加 PATH | `"<安装目录>\resources\bin\mcdve.exe"`（带引号，路径可能含空格） |
-| 在线（GitHub） | **不替换**，保持 `mcdve`；正文保留「不在 PATH 时先试默认安装路径，再问用户」一节 |
+| 在线（GitHub） | 源文件里仍是 `{{MCDVE}}`（单一事实来源），**安装后由 helper 补一次替换**：已加 PATH → `mcdve`，否则 → 绝对路径 |
+
+> ⚠️ 在线路径必须补这一步。`npx skills add` 只是把 GitHub 上的文件原样落盘，
+> 不会替换占位符；漏了它，在线装到的 skill 里命令就是 `{{MCDVE}} --version`，对 AI
+> 完全不可执行。**这个坑是发布后才发现的**（本机在线安装实测），已在
+> `Repair-Placeholders` 里统一修复，离线与在线共用同一段逻辑。
 
 仓库里的源文件永远保持 `{{MCDVE}}`，不要提交替换后的版本——否则离线安装会出现
 「指向开发者机器路径」的 skill。
@@ -179,7 +184,8 @@ NSIS 只用 `nsExec::ExecToLog` 调 PowerShell，不自己写文件复制/文本
 | --- | --- |
 | 离线安装 | 真跑 helper，落盘 `~/.agents/skills/mcne-modsdk-test`，`{{MCDVE}}` 全部替换、`.mcdve-skill.json` 正确、残留占位符 0 |
 | 重复安装备份 | 第二次安装生成 `*.bak-<时间戳>` 后覆盖 |
-| 在线失败 → 回退 | 真跑 `npx`（仓库尚未发布）→ `SKILLS_NO_VALID_SKILLS` → 自动离线，日志含 npx 原始输出 |
+| 在线失败 → 回退 | 真跑 `npx`（仓库未发布时）→ `SKILLS_NO_VALID_SKILLS` → 自动离线，日志含 npx 原始输出 |
+| 在线成功 + 占位符修复 | 发布后真跑 `-Mode npx`：装到 `~/.agents/skills`，两个 `.md` 的 `{{MCDVE}}` 全部替换，摘要 `RESULT=online;VERSION=1.0.0` |
 | 在线成功不误判 | 已存在旧副本时跑 `-Mode npx`，判定仍是失败（指纹没变） |
 | PATH 增删 | 真跑 helper：追加→重复追加跳过→删除→Path 条目数回到原值 |
 | doctor 两项 | 真实数据目录：AI Skill 识别到 v1.0.0；PATH 未包含时 WARN |
@@ -191,7 +197,7 @@ NSIS 只用 `nsExec::ExecToLog` 调 PowerShell，不自己写文件复制/文本
 | 未验证（需人工/发布后） | 原因 |
 | --- | --- |
 | 安装页实际点击体验与文案排版 | 需要人跑安装器 |
-| `npx` **成功**安装 | 需要先把 `skills/` 推到 GitHub |
+| `npx` 成功安装 | ✅ 已验证（v0.2.0 发布后）：`Selected 1 skill` → 落到 `~\.agents\skills\mcne-modsdk-test` → 占位符被替换成绝对路径/`mcdve`，摘要带 `VERSION=1.0.0` |
 | PATH 在新终端生效 | 需新开终端；广播只影响新进程 |
 | 卸载后 PATH 清理的真机效果 | 需要完整走一次安装→卸载 |
 
@@ -202,6 +208,7 @@ NSIS 只用 `nsExec::ExecToLog` 调 PowerShell，不自己写文件复制/文本
 | 坑 | 现象 | 结论 |
 | --- | --- | --- |
 | `!insertmacro MUI_HEADER_TEXT` | 编译报 `macro named "MUI_HEADER_TEXT" not found` | electron-builder 把自定义 include 放在 MUI2 **之前**；页眉文字改用 `GetDlgItem $HWNDPARENT 1037/1038 + WM_SETTEXT` 手写 |
+| 在线安装漏替换占位符 | 在线装到的 skill 命令是 `{{MCDVE}} --version`，AI 无法执行 | 发布后实测发现；在线成功后也要跑 `Repair-Placeholders`（与离线共用） |
 | `/WX`（警告即错误） | `warning 6010/6001` 直接让打包失败 | 安装器专用 `Var` / `Function` / `macro` 必须整体放进 `!ifndef BUILD_UNINSTALLER`——卸载器那趟编译不会插入它们，会变成"未被引用" |
 | `Compress-Archive -LiteralPath "dir\\*"` | `ItemNotFound`，zip 生成不了 | `-LiteralPath` 不展开通配符；打目录内容要用 `-Path` |
 | `skills add -a a,b` | `SKILLS_INVALID_AGENTS` | agent 必须重复传 `-a`（每个一个） |

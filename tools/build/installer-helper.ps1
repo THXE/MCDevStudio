@@ -271,11 +271,36 @@ function Try-Online {
         $before = $beforeState[$dir]
         if ($now -and $now -ne $before) {
             Write-Log ("online: success, skill landed in $dir")
-            return $true
+            # GitHub 上的源文件是 {{MCDVE}}，npx 不会替换 → 这里补一次
+            $null = Repair-Placeholders -Dirs $targetDirs -CliCommand (Resolve-CliCommand)
+            return (Join-Path $dir $SkillName)
         }
     }
     Write-Log 'online: failed (skill did not land in any target directory)'
     return $false
+}
+
+# 把某个已安装目录里所有 .md 的 {{MCDVE}} 替换成实际命令。
+#
+# **在线安装也必须走这一步**：GitHub 上的源文件是未替换的 {{MCDVE}}（单一事实来源），
+# npx 只会原样落盘。不补这一步，在线装到的 skill 里命令就是 `{{MCDVE}} --version`，
+# 对 AI 完全不可执行（实测才发现：在线路径原先漏了替换）。
+function Repair-Placeholders {
+    param([string[]]$Dirs, [string]$CliCommand)
+    $total = 0
+    foreach ($dir in $Dirs) {
+        $skillDir = Join-Path $dir $SkillName
+        if (-not (Test-Path -LiteralPath $skillDir)) { continue }
+        foreach ($file in (Get-ChildItem -LiteralPath $skillDir -Recurse -File | Where-Object { $_.Extension -eq '.md' })) {
+            $text = Read-Utf8 $file.FullName
+            if ($text.Contains('{{MCDVE}}')) {
+                Write-Utf8NoBom $file.FullName ($text.Replace('{{MCDVE}}', $CliCommand))
+                $total++
+            }
+        }
+    }
+    if ($total -gt 0) { Write-Log "placeholders: repaired $total file(s) -> $CliCommand" } else { Write-Log 'placeholders: nothing to repair' }
+    return $total
 }
 
 # ───────────────────────── 离线：复制 + 占位符替换 ─────────────────────────
@@ -312,15 +337,7 @@ function Install-Offline {
     Copy-Item -LiteralPath $SourceDir -Destination $target -Recurse -Force
 
     # 占位符替换：只处理 .md（skill 正文），其它文件原样保留
-    $replaced = 0
-    foreach ($file in (Get-ChildItem -LiteralPath $target -Recurse -File | Where-Object { $_.Extension -eq '.md' })) {
-        $text = Read-Utf8 $file.FullName
-        if ($text.Contains('{{MCDVE}}')) {
-            $text = $text.Replace('{{MCDVE}}', $cli)
-            Write-Utf8NoBom $file.FullName $text
-            $replaced++
-        }
-    }
+    $replaced = Repair-Placeholders -Dirs @($targetRoot) -CliCommand $cli
     Write-Log "offline: placeholder replaced in $replaced file(s)"
 
     # 安装标记：方便 doctor/排查看到来源与 CLI 指代方式（不是 skill 规范的字段）
@@ -341,8 +358,10 @@ $result = 'skipped'
 $target = ''
 
 if ($Mode -eq 'npx' -or $Mode -eq 'auto') {
-    if (Try-Online) {
+    $onlineTarget = Try-Online
+    if ($onlineTarget) {
         $result = 'online'
+        $target = $onlineTarget
     } elseif ($Mode -eq 'npx') {
         Write-Log 'RESULT=failed reason=online-failed (mode=npx, 不回退离线)'
         exit 0
