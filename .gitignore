@@ -91,3 +91,5 @@ __pycache__/
 *.pyc
 
 tools/*.log
+
+AGENTS.md
