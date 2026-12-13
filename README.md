@@ -1,22 +1,18 @@
-<div align="center">
-  <img src="assets/icon.png" width="120" alt="MCDevStudio 图标">
-  <h1>MCDevStudio</h1>
-  <p>你的最后一个《我的世界》网易基岩版开发工具<strong></strong>
-  <p>用 Electron + Rust 构建软件解决《我的世界》网易基岩版ADDON开发中最常用的需求，清新的web界面会令你耳目一新 </p>
-  <p>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
-    <a href="https://github.com/THXE/MCDevStudio/releases"><img src="https://img.shields.io/badge/Release-0.2.0-2ea44f" alt="Release 0.2.0"></a>
-    <img src="https://img.shields.io/badge/Electron-45.4.1-47848F?logo=electron&logoColor=white" alt="Electron 45.4.1">
-    <img src="https://img.shields.io/badge/Rust-1.97.1-000000?logo=rust&logoColor=white" alt="Rust 1.97.1">
-    <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11">
-  </p>
-  <a href="https://github.com/THXE/MCDevStudio/releases/download/v0.2.0/MCDevStudio-0.2.0-Setup.exe" 
-   style="color: #2b8eff; text-align: center; display: block; text-decoration: underline;">
-  Windows最新版安装包下载
-  </a>
-</div>
+![MCDevStudio](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/icon.png)
 
+# MCDevStudio
 
+你的最后一个《我的世界》网易基岩版开发工具
+
+用 Electron + Rust 构建软件解决《我的世界》网易基岩版ADDON开发中最常用的需求，清新的web界面会令你耳目一新
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Release 0.2.0](https://img.shields.io/badge/Release-0.2.0-2ea44f)](https://github.com/THXE/MCDevStudio/releases/tag/v0.2.0)
+![Electron 45.4.1](https://img.shields.io/badge/Electron-45.4.1-47848F?logo=electron&logoColor=white)
+![Rust 1.97.1](https://img.shields.io/badge/Rust-1.97.1-000000?logo=rust&logoColor=white)
+![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
+
+**[Windows最新版安装包下载](https://github.com/THXE/MCDevStudio/releases/download/v0.2.0/MCDevStudio-0.2.0-Setup.exe)**
 
 ---
 
@@ -51,57 +47,43 @@
 
 > **亮色**
 
-<table>
-  <tr>
-    <td colspan="2" align="center">
-      <img src="assets/screenshots/home.png" width="92%" alt="首页"><br>
-      <sub><b>首页</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/dev.png" alt="开发页"><br>
-      <sub><b>开发</b></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/templates.png" alt="模板页"><br>
-      <sub><b>模板</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/game.png" alt="游戏页"><br>
-      <sub><b>游戏</b></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/settings.png" alt="设置页"><br>
-      <sub><b>设置</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/modal-newproject.png" alt="新建项目弹窗"><br>
-      <sub><b>新建项目</b></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/modal-test.png" alt="开发测试弹窗"><br>
-      <sub><b>开发测试</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/settings-about.png" alt="关于页"><br>
-      <sub><b>关于</b></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/log.png" alt="测试日志窗"><br>
-      <sub><b>测试日志</b></sub>
-    </td>
-  </tr>
-</table>
+### 首页
+
+![首页](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/screenshots/home.png)
+
+### 开发
+
+![开发页](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/screenshots/dev.png)
+
+### 模板
+
+![模板页](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/screenshots/templates.png)
+
+### 游戏
+
+![游戏页](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/screenshots/game.png)
+
+### 设置
+
+![设置](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/screenshots/settings.png)
+
+### 新建项目
+
+![新建项目弹窗](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/screenshots/modal-newproject.png)
+
+### 开发测试
+
+![开发测试弹窗](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/screenshots/modal-test.png)
+
+### 关于
+
+![关于页](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/screenshots/settings-about.png)
+
+### 测试日志
+
+![测试日志窗](https://raw.githubusercontent.com/THXE/MCDevStudio/master/assets/screenshots/log.png)
 
 ---
-
 
 ## 技术栈
 
@@ -112,7 +94,6 @@
 | 业务内核 | Rust | 1.97.1（`x86_64-pc-windows-gnu`） |
 | 进程通信 | stdio + JSON-RPC 2.0 | — |
 | 数据格式 | JSON） / NBT | — |
-
 
 **Q1 为什么 Rust 编译成sidecar？**
 
@@ -236,16 +217,11 @@ MCDevStudio/
 
 ---
 
-
----
-
 ## CLI
 
 桌面版之外，MCDevStudio 还提供一个**独立的命令行产品 `mcdve`**：Rust 原生单文件，
 不需要 Electron / Node.js / 桌面版，和桌面版共享同一套数据目录
 （`%LOCALAPPDATA%\MCDevStudio\`：项目、游戏、世界、模板、配置、登录态）。
-
-<br>
 
 **怎么拿到**
 
@@ -254,8 +230,6 @@ MCDevStudio/
 | 便携包 | 同一 Release 里的 `mcdve-1.0.0-portable.zip`（内含 `mcdve.exe` + `templates/` + 说明），解压即用，**不写任何环境变量** |
 | 安装包自带 | `<安装目录>\resources\bin\mcdve.exe`，安装向导可选「加入 PATH」 |
 | 自己编译 | `cargo build --release --manifest-path cli\Cargo.toml` |
-
-<br>
 
 **第一次用**
 
@@ -270,8 +244,6 @@ MCDevStudio/
 ③ 改脚本后：mcdve dev reload         # 热重载（结果看日志里 [MCDevHotReload] ok）
 ④ mcdve dev logs --follow / mcdve dev status / mcdve dev stop
 ```
-
-<br>
 
 **命令面**
 
@@ -302,8 +274,6 @@ MCDevStudio/
 把「改代码 → 开测 → 看日志 → 热重载」的闭环跑起来——包括什么时候该用前台、什么时候该看哪条日志、
 CLI 哪些事做不到（别让 AI 去瞎试）。
 
-<br>
-
 **安装**
 
 | 方式 | 做法 |
@@ -316,8 +286,6 @@ CLI 哪些事做不到（别让 AI 去瞎试）。
 安装器的策略是**在线优先、失败自动回退离线**（在线安装永远不阻塞软件安装）；
 离线只写 `%USERPROFILE%\.agents\skills\`，勾了 Claude Code / ZCode 时会提示其专属目录需手动复制。
 
-<br>
-
 **各助手读哪里**
 
 | 助手 | 全局 skill 目录 |
@@ -326,8 +294,6 @@ CLI 哪些事做不到（别让 AI 去瞎试）。
 | Claude Code | `%USERPROFILE%\.claude\skills\` |
 | ZCode | `%USERPROFILE%\.zcode\skills\` |
 
-<br>
-
 **版本对照**
 
 | 组件 | 版本 | 说明 |
@@ -335,8 +301,6 @@ CLI 哪些事做不到（别让 AI 去瞎试）。
 | MCDevStudio（桌面 + 安装包） | 0.2.0 | 本 Release |
 | mcdve（CLI） | 1.0.0 | 随安装包分发，另有便携包 |
 | mcne-modsdk-test（AI skill） | 1.0.0 | `compatibility: 需要 mcdve >= 1.0.0` |
-
-<br>
 
 **验证装好了**
 
